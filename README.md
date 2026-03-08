@@ -20,7 +20,7 @@ Mount a Side-Channel Attack (SCA) based on power consumption against a software 
   ```bash
   git clone git@gitlab.eurecom.fr:renaud.pacalet/sca-ascon.git
   cd sca-ascon
-  git switch -c dev
+  git switch -c dev2
   ```
 
 #### ChipWhisperer Installation
