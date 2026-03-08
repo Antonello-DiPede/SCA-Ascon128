@@ -140,3 +140,7 @@ Wrote `acquire.ipynb` to connect to Husky, flash the firmware, send 100 encrypti
 Acquisition loop uses `cw.capture_trace()` which handles arm → send key → send plaintext → capture → read ciphertext.
 
 **Results:** 100 traces acquired, shape `(100, 9000)` — 9000 samples at 97 Msps (4× the 24 MHz target clock). Saved to `traces_ascon.npz`.
+
+#### Power Trace Example
+
+![Power trace #0 — ASCON-AEAD128 encryption](images/power_trace0.png)
