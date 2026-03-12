@@ -144,3 +144,149 @@ Acquisition loop uses `cw.capture_trace()` which handles arm → send key → se
 #### Power Trace Example
 
 ![Power trace #0 — ASCON-AEAD128 encryption](images/power_trace0.png)
+
+## Week 2
+ 
+### Test Vector Verification
+ 
+Before starting any attack, we verified that the ASCON-128a implementation produces correct output by testing it against the official KAT (Known Answer Test) vectors from `LWC_AEAD_KAT_128_128.txt`.
+ 
+We wrote `test_vectors.c`, a standalone C program that compiles and runs directly on the host machine (no hardware needed). It calls `crypto_aead_encrypt()` with known inputs and compares the output against expected ciphertext + tag values.
+ 
+```bash
+cd firmware/mcu/simpleserial-ascon/
+gcc -o test_vectors test_vectors.c aead.c -I. -DNDEBUG
+./test_vectors
+```
+---
+ 
+### Init-Only Firmware for TVLA
+ 
+Following the professor's instructions, we modified the firmware to execute **only the initialization phase** of ASCON-128a. The rationale: the secret key is directly involved only during initialization (loading into the state, P12 permutation, and key XOR-back). If the key leaks through power consumption, it will be in this phase.
+ 
+The initialization phase consists of:
+1. Load the initial state: `S = [IV, K₀, K₁, N₀, N₁]`
+2. Apply the 12-round permutation: `S ← P12(S)`
+3. XOR the key back: `S[3] ^= K₀`, `S[4] ^= K₁`
+ 
+We created a new `simpleserial-ascon.c` that performs these operations directly (without calling `crypto_aead_encrypt()`), using the ASCON macros and structs from the reference headers, implementing only the initialization phase.
+ 
+The `'p'` command now receives a 16-byte nonce (not plaintext), and the trigger captures only `P12 + key XOR`. The `'k'` command sets the key as before.
+ 
+Updated makefile (no longer needs `aead.c`):
+```makefile
+TARGET = simpleserial-ascon
+SRC += simpleserial-ascon.c
+```
+
+### TVLA Acquisition (`Week2/acquireSCA.ipynb`)
+ 
+TVLA (Test Vector Leakage Assessment) is the standard methodology for detecting whether a cryptographic implementation leaks key-dependent information through power consumption, before mounting an actual attack.
+ 
+We acquired **8 groups of 1000 traces each** with the following structure:
+ 
+| Group | Key | Nonce | Purpose |
+|-------|-----|-------|---------|
+| 1 | Fixed | Random | T-test set A |
+| 2 | Random | Random | T-test set B |
+| 3 | Fixed | Random | Duplicate of 1 (two-pass filtering) |
+| 4 | Random | Random | Duplicate of 2 (two-pass filtering) |
+| 5 | Fixed | Random | Reserved for countermeasure testing |
+| 6 | Random | Random | Reserved for countermeasure testing |
+| 7 | Fixed | Random | Reserved countermeasure dup |
+| 8 | Random | Random | Reserved countermeasure dup |
+ 
+Groups 1 & 3 use the same fixed key but independent random nonces. Groups 5–8 are reserved for future countermeasure evaluation.
+ 
+Scope settings:
+```python
+scope.adc.samples     = 12000
+scope.adc.stream_mode = False   # needed on Husky to avoid FIFO conflict
+```
+ 
+Each group saved to `tvla_traces/groupN.npz` with keys: `traces`, `keys`, `nonces`.
+ 
+#### Init-Only Power Trace
+ 
+The single trace below shows the 12 permutation rounds of P12 clearly visible as repeated structures across ~11000 samples:
+ 
+![Single trace — ASCON init-only](images/init_only_trace.png)
+ 
+---
+ 
+### Welch T-Test Leakage Assessment (`Week2/WelchT-test.ipynb`)
+ 
+#### Theory
+ 
+The Welch T-test determines whether the mean power consumption at each sample point differs between the fixed-key group and the random-key group. If no information leaks, the two distributions should be statistically indistinguishable.
+ 
+For each sample position j:
+ 
+$$t_j = \frac{m_{A,j} - m_{B,j}}{\sqrt{\dfrac{S^2_{A,j}}{n_A} + \dfrac{S^2_{B,j}}{n_B}}}$$
+ 
+where $S^2_{A,j}$ and $S^2_{B,j}$ are the sample variances (unbiased, ddof=1).
+ 
+**Threshold:** We reject the null hypothesis (no leakage) at sample position j if |t_j| > 4.5, corresponding to a confidence level of 99.999%.
+ 
+#### Two-Pass Filtering
+ 
+A single T-test may produce spurious spikes. To eliminate accidental outliers, we run two independent T-tests on independent data:
+- **Pass 1:** Group 1 vs Group 2
+- **Pass 2:** Group 3 vs Group 4
+ 
+For each sample position, we keep the t-value with the smallest absolute magnitude. If a spike is genuine it survives both passes; if accidental, it appears in only one and gets eliminated.
+ 
+#### Results
+ 
+| | Samples exceeding ±4.5 |
+|---|---|
+| Pass 1 (G1 vs G2) | 1252 |
+| Pass 2 (G3 vs G4) | 1306 |
+| After two-pass filtering | 1099 |
+ 
+The filtering removed ~150–200 accidental spikes while preserving the genuine leaks.
+ 
+#### T-Test Plots
+ 
+**Pass 1 — Group 1 vs Group 2:**
+ 
+![T-test Pass 1](images/ttest_pass1.png)
+ 
+**Pass 2 — Group 3 vs Group 4:**
+ 
+![T-test Pass 2](images/ttest_pass2.png)
+ 
+**Two-Pass Filtered Result:**
+ 
+![T-test Filtered](images/ttest_filtered.png)
+
+#### Leak Cluster Analysis
+ 
+We grouped the 1099 leaking samples into contiguous clusters (merging samples within 10 positions of each other). This identified **58 leak clusters**. The top clusters by peak magnitude:
+ 
+| Cluster | Samples | Peak t | Peak Sample |
+|---------|---------|--------|-------------|
+| 1 | 440–459 | +106.62 | 452 |
+| 2 | 477–558 | +81.06 | 500 |
+| 3 | 1268–1299 | +85.01 | 1272 |
+| 4 | 1352–1419 | +82.56 | 1356 |
+| 5 | 2124–2155 | +84.44 | 2128 |
+| 6 | 2208–2275 | +83.21 | 2212 |
+ 
+The full table contains 58 clusters spanning all 12 rounds.
+ 
+#### Periodic Structure
+ 
+The leak clusters reveal a clear periodic pattern with two dominant leaks per round, repeating every ~856 samples:
+ 
+- **Leak A** (~32 samples wide, peak t ≈ 84): appears at samples 452, 1272, 2128, 2984, 3840, 4696, 5552, 6408, 7264, 8120, 8976, 9832, 10688
+- **Leak B** (~68 samples wide, peak t ≈ 82): appears ~84 samples after each Leak A
+ 
+The first cluster (sample 452, t = +106.62) is the strongest — it should correspond to round 1 where the key has just been loaded into the state and is not yet diffused by the permutation.
+ 
+#### Zoomed Leak Views
+ 
+Each zoom plot overlays the average power trace (grey area) with the t-statistic (green line), showing exactly where in the computation the leak occurs:
+ 
+![Zoom on leak clusters](images/leak_zoom.png)
+ 
