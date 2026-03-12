@@ -64,8 +64,9 @@ docs/tutorials/*.rst
 # autocopied images files for documentation
 docs/tutorials/img/*
 #npz traces
-Week1/acquired_power_traces/*.npz
-Week2/tvla_traces/*.npz
+Week*/acquired_power_traces/*.npz
+Week*/tvla_traces/*.npz
+Week*/**/*.npz
 
 __pycache__/
 
