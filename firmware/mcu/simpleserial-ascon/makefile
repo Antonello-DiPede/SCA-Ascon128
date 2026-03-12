@@ -34,7 +34,7 @@ TARGET = simpleserial-ascon
 
 # List C source files here.
 # Header files (.h) are automatically pulled in.
-SRC += simpleserial-ascon.c aead.c
+SRC += simpleserial-ascon.c
 
 # -----------------------------------------------------------------------------
 

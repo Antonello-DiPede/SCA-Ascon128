@@ -1,11 +1,13 @@
 #include "hal.h"
 #include "simpleserial.h"
-#include "crypto_aead.h"
+#include "ascon.h"
+#include "constants.h"
+#include "permutations.h"
+#include "word.h"
 #include <stdint.h>
 #include <string.h>
 
 static uint8_t key[16];
-static uint8_t nonce[16];
 
 /* Command 'k' — receive 16-byte key */
 uint8_t set_key(uint8_t *k, uint8_t len)
@@ -14,30 +16,41 @@ uint8_t set_key(uint8_t *k, uint8_t len)
     return 0x00;
 }
 
-/* Command 'n' — receive 16-byte nonce */
-uint8_t set_nonce(uint8_t *n, uint8_t len)
+/* Command 'p' — receive 16-byte nonce, run ONLY init phase */
+uint8_t init_only(uint8_t *nonce_in, uint8_t len)
 {
-    memcpy(nonce, n, 16);
-    return 0x00;
-}
+    uint8_t out[16];
 
-uint8_t encrypt(uint8_t *pt, uint8_t len)
-{
-    uint8_t ct[32];
-    unsigned long long clen = 0;
+    /* load key and nonce into 64-bit words */
+    const uint64_t K0 = LOADBYTES(key, 8);
+    const uint64_t K1 = LOADBYTES(key + 8, 8);
+    const uint64_t N0 = LOADBYTES(nonce_in, 8);
+    const uint64_t N1 = LOADBYTES(nonce_in + 8, 8);
+
+    /* build initial state: IV || K || N */
+    ascon_state_t s;
+    s.x[0] = ASCON_128A_IV;
+    s.x[1] = K0;
+    s.x[2] = K1;
+    s.x[3] = N0;
+    s.x[4] = N1;
 
     trigger_high();
-    crypto_aead_encrypt(
-        ct, &clen,   /* ciphertext */
-        pt, 16,     /* plaintext */
-        NULL, 0,    /* associate data */
-        NULL,       /* private nonce */
-        pt,         /* nonce = plaintext (different for each trace) */
-        key
-    );
+
+    /* 12-round permutation */
+    P12(&s);
+
+    /* XOR key back into state */
+    s.x[3] ^= K0;
+    s.x[4] ^= K1;
+
     trigger_low();
 
-    simpleserial_put('r', 16, ct);
+    /* return first 16 bytes of state (rate part) */
+    STOREBYTES(out, s.x[0], 8);
+    STOREBYTES(out + 8, s.x[1], 8);
+
+    simpleserial_put('r', 16, out);
     return 0x00;
 }
 
@@ -49,7 +62,7 @@ int main(void)
     simpleserial_init();
 
     simpleserial_addcmd('k', 16, set_key);
-    simpleserial_addcmd('p', 16, encrypt);  /* only 'k' e 'p' */
+    simpleserial_addcmd('p', 16, init_only);
 
     while(1)
         simpleserial_get();
