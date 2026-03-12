@@ -63,7 +63,9 @@ docs/contributing.rst
 docs/tutorials/*.rst
 # autocopied images files for documentation
 docs/tutorials/img/*
-
+#npz traces
+Week1/acquired_power_traces/*.npz
+Week2/tvla_traces/*.npz
 
 __pycache__/
 
