@@ -6,7 +6,7 @@ Mount a Side-Channel Attack (SCA) based on power consumption against a software 
 **Hardware:**
 - **ChipWhisperer Husky** — digital oscilloscope, 200 Msps
 - **CW313** — interface board (red)
-- **SAM4S ARM Target Board** — victim target (blue/green), Cortex-M4 @ 24 MHz
+- **SAM4S ARM Target Board** — victim target (blue/green), Cortex-M4 @ 7.36 MHz
 
 ---
 
@@ -139,7 +139,7 @@ Wrote `acquire.ipynb` to connect to Husky, flash the firmware, send 100 encrypti
 
 Acquisition loop uses `cw.capture_trace()` which handles arm → send key → send plaintext → capture → read ciphertext.
 
-**Results:** 100 traces acquired, shape `(100, 9000)` — 9000 samples at 97 Msps (4× the 24 MHz target clock). Saved to `traces_ascon.npz`.
+**Results:** 100 traces acquired, shape `(100, 9000)` — 9000 samples at ~29.5 Msps (4× the ~7.4 MHz target clock). Saved to `traces_ascon.npz`.
 
 #### Power Trace Example
 
