@@ -333,10 +333,13 @@ round 1, separating the S-box from the linear diffusion layer. Four capture mode
 
 **Key findings:**
 
-- The **setup phase already leaks** (t≈49): the `LOADBYTES` instructions that load
-  the key into registers and the state initialization (`s.x[1] = K0; s.x[2] = K1`)
-  produce key-dependent power consumption.
-- The **S-box adds very little** (t goes from 49 to 50).
-- The **linear diffusion layer is the dominant leak source** (t jumps from 50 to 79).
-  The `ROR` (rotate-right) and `XOR` operations on state words containing the key
-  produce the strongest key-dependent power signature.
+- The **setup phase already leaks** (t≈49): the `LOADBYTES` instructions that
+  load the key into registers produce key-dependent power consumption.
+- The **S-box adds little to the T-test** (t goes from 49 to 50), but it is
+  the only non-linear operation — making it the target for CPA.
+- The **linear diffusion produces the strongest T-test signal** (t jumps to 79)
+  because its ROR and XOR operations move many bits, causing large power
+  variations. However, being a linear operation, it is harder to exploit
+  with CPA.
+- For the attack, we should target the **S-box output of round 1**, where
+  hypothetical key bytes produce distinguishable intermediate values.

@@ -29,13 +29,13 @@ static const uint8_t RC[12] = {
     0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5,
     0x96, 0x87, 0x78, 0x69, 0x5a, 0x4b
 };
-
+/* k Command*/
 uint8_t set_key(uint8_t *k, uint8_t len)
 {
     memcpy(key, k, 16);
     return 0x00;
 }
-
+/* r Command*/
 uint8_t set_mode(uint8_t *data, uint8_t len)
 {
     if (data[0] <= 3)
