@@ -301,7 +301,7 @@ which part of the ASCON initialization leaks key-dependent information.
 
 #### Step 1 — Round-Level Sweep (`sweep.ipynb`)
 
-We created a modified firmware (`simpleserial-ascon-sweep.c`) where the `'r'`
+We created a modified firmware (`simpleserial-ascon-sweep1.c`) where the `'r'`
 command sets how many rounds (1–12) are captured between `trigger_high` and
 `trigger_low`. We acquired 500 fixed-key and 500 random-key traces per step
 and computed the Welch T-test.
