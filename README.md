@@ -290,3 +290,53 @@ Each zoom plot overlays the average power trace (grey area) with the t-statistic
  
 ![Zoom on leak clusters](images/leak_zoom.png)
  
+## Week 3
+
+
+
+### Trigger-Low Sweep — Leak Localization
+
+Following the professor's suggested technique, we progressively narrowed down
+which part of the ASCON initialization leaks key-dependent information.
+
+#### Step 1 — Round-Level Sweep (`sweep.ipynb`)
+
+We created a modified firmware (`simpleserial-ascon-sweep.c`) where the `'r'`
+command sets how many rounds (1–12) are captured between `trigger_high` and
+`trigger_low`. We acquired 500 fixed-key and 500 random-key traces per step
+and computed the Welch T-test.
+
+| Rounds | Max t | Peak sample | Leaking samples |
+|--------|-------|-------------|-----------------|
+| 1      | 80.88 | 556         | 176             |
+| 2      | 77.24 | 556         | 212             |
+| 3      | 81.00 | 556         | 227             |
+| 6      | 74.83 | 556         | 216             |
+| 12     | 82.41 | 556         | 221             |
+
+The peak is already at t≈80 with just 1 round, and the peak sample (556) does
+not change when adding more rounds. This confirms the leak is in **round 1**.
+The slight variation in max |t| across rows is due to statistical noise (different
+set of 500 traces each time), not a real difference.
+
+#### Step 2 — Inside Round 1 (`sweep2.ipynb`)
+
+We created a second firmware (`simpleserial-ascon-sweep2.c`) that cuts inside
+round 1, separating the S-box from the linear diffusion layer. Four capture modes:
+
+| Mode | Captured window | Max t | Peak sample | Leaking samples |
+|------|----------------|---------|-------------|-----------------|
+| 0 | Setup only (no round) | 48.89 | 372 | 56 |
+| 1 | Setup + S-box only | 50.32 | 444 | 116 |
+| 2 | Setup + full round 1 | 78.87 | 584 | 244 |
+| 3 | All 12 rounds | 57.13 | 1368 | 230 |
+
+**Key findings:**
+
+- The **setup phase already leaks** (t≈49): the `LOADBYTES` instructions that load
+  the key into registers and the state initialization (`s.x[1] = K0; s.x[2] = K1`)
+  produce key-dependent power consumption.
+- The **S-box adds very little** (t goes from 49 to 50).
+- The **linear diffusion layer is the dominant leak source** (t jumps from 50 to 79).
+  The `ROR` (rotate-right) and `XOR` operations on state words containing the key
+  produce the strongest key-dependent power signature.
