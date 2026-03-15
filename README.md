@@ -297,24 +297,25 @@ Each zoom plot overlays the average power trace (grey area) with the t-statistic
 ### Trigger-Low Sweep — Leak Localization
 
 Following the professor's suggested technique, we progressively narrowed down
-which part of the ASCON initialization leaks key-dependent information.
+which part of the ASCON initialization leaks key-dependent information, changing the position of the trigger_low function.
 
 #### Step 1 — Round-Level Sweep (`sweep.ipynb`)
 
 We created a modified firmware (`simpleserial-ascon-sweep1.c`) where the `'r'`
 command sets how many rounds (1–12) are captured between `trigger_high` and
-`trigger_low`. We acquired 500 fixed-key and 500 random-key traces per step
+`trigger_low`. We acquired 1000 fixed-key and 1000 random-key traces per step
 and computed the Welch T-test.
 
 | Rounds | Max t | Peak sample | Leaking samples |
 |--------|-------|-------------|-----------------|
-| 1      | 80.88 | 556         | 176             |
-| 2      | 77.24 | 556         | 212             |
-| 3      | 81.00 | 556         | 227             |
-| 6      | 74.83 | 556         | 216             |
-| 12     | 82.41 | 556         | 221             |
+| 1      | 112.75 | 556         | 226             |
+| 2      | 119.16 | 556         | 308            |
+| 3      | 120.59 | 556         | 327             |
+| 6      | 117.03 | 556         | 309             |
+| 12     | 117.34 | 556         | 315             |
 
-The peak is already at t≈80 with just 1 round, and the peak sample (556) does
+
+The peak is already at t≈112 with just 1 round, and the peak sample (556) does
 not change when adding more rounds. This confirms the leak is in **round 1**.
 The slight variation in max |t| across rows is due to statistical noise (different
 set of 500 traces each time), not a real difference.
@@ -326,18 +327,18 @@ round 1, separating the S-box from the linear diffusion layer. Four capture mode
 
 | Mode | Captured window | Max t | Peak sample | Leaking samples |
 |------|----------------|---------|-------------|-----------------|
-| 0 | Setup only (no round) | 48.89 | 372 | 56 |
-| 1 | Setup + S-box only | 50.32 | 444 | 116 |
-| 2 | Setup + full round 1 | 78.87 | 584 | 244 |
-| 3 | All 12 rounds | 57.13 | 1368 | 230 |
+| 0 | Setup only (no round) | 68.87 | 1064 | 77 |
+| 1 | Setup + S-box only | 74.51 | 444 | 150 |
+| 2 | Setup + S-box + Linear Diffusion | 113.81 | 584 | 365 |
+| 3 | All 12 rounds | 80.35 | 1368 | 322 |
 
 **Key findings:**
 
-- The **setup phase already leaks** (t≈49): the `LOADBYTES` instructions that
+- The **setup phase already leaks** (t≈69): the `LOADBYTES` instructions that
   load the key into registers produce key-dependent power consumption.
-- The **S-box adds little to the T-test** (t goes from 49 to 50), but it is
+- The **S-box adds little to the T-test** (t goes from 69 to 74), but it is
   the only non-linear operation — making it the target for CPA.
-- The **linear diffusion produces the strongest T-test signal** (t jumps to 79)
+- The **linear diffusion produces the strongest T-test signal** (t jumps to 113)
   because its ROR and XOR operations move many bits, causing large power
   variations. However, being a linear operation, it is harder to exploit
   with CPA.
