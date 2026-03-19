@@ -344,3 +344,95 @@ round 1, separating the S-box from the linear diffusion layer. Four capture mode
   with CPA.
 - For the attack, we should target the **S-box output of round 1**, where
   hypothetical key bytes produce distinguishable intermediate values.
+
+
+### Goal
+
+The professor asked us to:
+1. Identify the exact ARM assembly instruction where the secret key and the known nonce first interact.
+2. Check whether the destination register's previous value is known, to decide between Hamming Distance (HD) and Hamming Weight (HW) as the CPA leakage model.
+3. Use the result to set up the Correlation Power Analysis (CPA) attack.
+
+---
+
+### Step 1 — Simplified firmware to isolate Round 1
+
+The previous firmware (sweep mode 0–3) had too many code paths, which made the `.lss` assembly listing complex and hard to navigate. We created a new minimal firmware, `simpleserial-ascon-round1-only.c` that captures **exactly one thing**: the ASCON initialization state setup followed by a single call to `ROUND(&s, 0xf0)` (round 1 only: S-box + linear diffusion), with `trigger_high()` immediately before and `trigger_low()` immediately after.
+
+A first version sent a dummy zeroed output, which caused the compiler to optimize away the `ROUND` call entirely (dead code elimination). The fix was to send the real state output `s.x[0]` and `s.x[1]` via SimpleSerial, forcing the compiler to keep `ROUND`.
+
+The final firmware has two SimpleSerial commands only:
+- `'k'` — load the 16-byte secret key
+- `'p'` — receive a 16-byte nonce, run setup + Round 1, return 16 bytes of real state output
+
+This produces a clean, minimal `.lss` with the entire ROUND logic inlined directly inside `init_round1`, with no branches, no mode switches, and no loop overhead.
+
+---
+
+### Step 2 — Assembly analysis
+
+After recompiling, we analysed the new `.lss`. The compiler inlined `ROUND` entirely into `init_round1`. The ASCON state is loaded into registers as follows before `trigger_high()`:
+
+| Register | Content | Known? |
+|----------|---------|--------|
+| r8 | K0_hi — bits 32–63 of K0 | ❌ secret |
+| r9 | K0_lo — bits 0–31 of K0 | ❌ secret |
+| r4 | K1_lo — bits 0–31 of K1 | ❌ secret |
+| r5 | K1_hi — bits 32–63 of K1 | ❌ secret |
+| sl | N1_lo — nonce bytes 8–11 | ✅ known per trace |
+| fp | N1_hi — nonce bytes 12–15 | ✅ known per trace |
+| r7 | N0_lo — nonce bytes 0–3 | ✅ known per trace |
+| r6 | N0_hi — nonce bytes 4–7 | ✅ known per trace |
+
+The IV word `ASCON_128A_IV = 0x00001000_808C0001` is a fixed constant.
+
+---
+
+**Quick Recap About ARM Assembly Instructions:**
+
+
+| Instruction | Operation | Example |
+|-------------|-----------|---------|
+| `eor.w` | Bitwise XOR (32-bit): `rd = rn ^ operand2` — flips bits where mask = 1 | `eor.w r1, fp, #4096` → `r1 = fp ^ 0x1000` |
+| `mvns` | Move NOT, set flags: `rd = ~operand` — flips all 32 bits | `mvns r1, r1` → `r1 = ~r1` |
+| `and.w` | Bitwise AND (32-bit): `rd = rn & operand2` — keeps bits where mask = 1 | `and.w r1, r1, r8` → `r1 = r1 & r8` |
+| `ldr` | Load register from memory: `rd = mem[address]` — legge una costante dalla flash | `ldr r4, [pc, #224]` → `r4 = 0x7f73fffe` |
+
+### Step 3 — Target instructions found
+
+Inside the inlined S-box computation, the compiler produces the following sequence to compute `t.x[4] = s->x[4] ^ (~s->x[0] & s->x[1])`, which is the first nonlinear mixing of the key and the nonce:
+
+**Target 1 — attacks K0_hi (bits 32–63 of K0):**
+
+```
+400210:  eor.w  r1, fp, #4096     ; r1 = N1_hi ^ IV_hi  (IV_hi = 0x00001000)
+400214:  mvns   r1, r1            ; r1 = ~(N1_hi ^ IV_hi)      ← fully known, varies per trace
+400216:  and.w  r1, r1, r8        ; r1 = ~(IV_hi ^ N1_hi) & K0_hi   ← THE TARGET
+```
+
+**Target 2 — attacks K0_lo (bits 0–31 of K0):**
+
+```
+40020e:  ldr    r4, [pc, #224]    ; r4 = 0x7f73fffe = ~IV_lo   (IV_lo = 0x808C0001)
+40021e:  eor.w  r4, sl, r4        ; r4 = N1_lo ^ ~IV_lo = ~(IV_lo ^ N1_lo)  ← fully known, varies per trace
+400228:  and.w  r4, r4, r9        ; r4 = ~(IV_lo ^ N1_lo) & K0_lo   ← THE TARGET
+```
+
+
+Both instructions are `AND` operations where:
+- One input is a **secret key slice** (r8 or r9, 32 bits of K0)
+- The other input is a value **fully computable from the nonce and the fixed IV** — it changes with every trace but is always known
+- The destination register's **value immediately before the write** is exactly the known nonce-derived value above
+
+This is the ideal scenario described by the professor:
+
+> *"An instruction that combines a register containing a portion of the key with a register containing a known nonce-derived value, and stores the result in a destination register whose previous value is also known — if we find something like this, we are almost done."*
+
+Because the pre-write value of the destination register is known and varies per trace, we can use the **Hamming Distance model**, which is more efficient than Hamming Weight:
+
+```
+HD_target1(trace i) = HD( ~(IV_hi ^ N1_hi[i]),  ~(IV_hi ^ N1_hi[i]) & K0_hi_hyp )
+HD_target2(trace i) = HD( ~(IV_lo ^ N1_lo[i]),  ~(IV_lo ^ N1_lo[i]) & K0_lo_hyp )
+```
+
+For each hypothesis on 8 bits of the key (256 hypotheses), we compute the Pearson correlation coefficient between this HD vector and the power traces at every sample point. The hypothesis that produces the highest spike at the expected sample position corresponds to the correct 8 bits of the key. Repeating this for all 4 bytes of K0_lo, all 4 bytes of K0_hi, and then K1, recovers the full 128-bit secret key.
