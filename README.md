@@ -369,13 +369,41 @@ This produces a clean, minimal `.lss` with the entire ROUND logic inlined direct
 
 ---
 
-### Step 2 — Assembly analysis
+### Step 2 — Re-acquisition and T-test with the new firmware
+
+With the new firmware in place, we re-acquired 8 groups of traces using the same
+TVLA methodology as Week 2, but adapted to the new setup:
+
+- **1000 traces** per group
+- **1000 samples** per trace
+- **8 groups** (same fixed/random key structure as before)
+- Saved in `Week2/tvla_traces_round1/`
+
+We then ran the two-pass Welch T-test on groups 1–4. Results:
+
+| Pass | Groups | Leaking samples (t > 4.5) | Peak t | Peak sample |
+|------|--------|----------------------------|--------|-------------|
+| Filtered (2-pass) | 1 vs 2 / 3 vs 4 | 109 | +79.68 | 408 |
+
+The leak is confirmed and strong. The filtered T-test shows two distinct leak zones:
+
+- **Samples 0–100:** moderate leak (t ≈ ±25 to ±55), likely the state setup phase
+- **Samples 380–530:** dominant leak cluster, peak t = +79.68 at sample 408 —
+  this is the S-box + linear diffusion of Round 1 where key and nonce first interact
+
+The zoom plot on the dominant cluster (samples 404–411) shows the t-statistic spike
+perfectly aligned with a sharp power transition, confirming this is a genuine
+key-dependent leak and not a statistical artifact.
+
+![Zoom on leak clusters](images/leak_zoom_round1.png)
+
+### Step 3 — Assembly analysis
 
 After recompiling, we analysed the new `.lss`. The compiler inlined `ROUND` entirely into `init_round1`. The ASCON state is loaded into registers as follows before `trigger_high()`:
 
 | Register | Content | Known? |
 |----------|---------|--------|
-| r8 | K0_hi — bits 32–63 of K0 | No |
+| r8 | K0_hi — bits ifnsico32–63 of K0 | No |
 | r9 | K0_lo — bits 0–31 of K0 | No |
 | r4 | K1_lo — bits 0–31 of K1 | No |
 | r5 | K1_hi — bits 32–63 of K1 | No |
@@ -398,7 +426,7 @@ The IV word `ASCON_128A_IV = 0x00001000_808C0001` is a fixed constant.
 | `and.w` | Bitwise AND (32-bit): `rd = rn & operand2` — keeps bits where mask = 1 | `and.w r1, r1, r8` → `r1 = r1 & r8` |
 | `ldr` | Load register from memory: `rd = mem[address]` — legge una costante dalla flash | `ldr r4, [pc, #224]` → `r4 = 0x7f73fffe` |
 
-### Step 3 — Target instructions found
+### Step 4 — Target instructions found
 
 Inside the inlined S-box computation, the compiler produces the following sequence to compute `t.x[4] = s->x[4] ^ (~s->x[0] & s->x[1])`, which is the first nonlinear mixing of the key and the nonce:
 
