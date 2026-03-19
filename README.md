@@ -375,14 +375,14 @@ After recompiling, we analysed the new `.lss`. The compiler inlined `ROUND` enti
 
 | Register | Content | Known? |
 |----------|---------|--------|
-| r8 | K0_hi — bits 32–63 of K0 | ❌ secret |
-| r9 | K0_lo — bits 0–31 of K0 | ❌ secret |
-| r4 | K1_lo — bits 0–31 of K1 | ❌ secret |
-| r5 | K1_hi — bits 32–63 of K1 | ❌ secret |
-| sl | N1_lo — nonce bytes 8–11 | ✅ known per trace |
-| fp | N1_hi — nonce bytes 12–15 | ✅ known per trace |
-| r7 | N0_lo — nonce bytes 0–3 | ✅ known per trace |
-| r6 | N0_hi — nonce bytes 4–7 | ✅ known per trace |
+| r8 | K0_hi — bits 32–63 of K0 | No |
+| r9 | K0_lo — bits 0–31 of K0 | No |
+| r4 | K1_lo — bits 0–31 of K1 | No |
+| r5 | K1_hi — bits 32–63 of K1 | No |
+| sl | N1_lo — nonce bytes 8–11 | Yes |
+| fp | N1_hi — nonce bytes 12–15 | Yes|
+| r7 | N0_lo — nonce bytes 0–3 | Yes |
+| r6 | N0_hi — nonce bytes 4–7 | Yes |
 
 The IV word `ASCON_128A_IV = 0x00001000_808C0001` is a fixed constant.
 
