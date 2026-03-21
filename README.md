@@ -464,3 +464,102 @@ HD_target2(trace i) = HD( ~(IV_lo ^ N1_lo[i]),  ~(IV_lo ^ N1_lo[i]) & K0_lo_hyp 
 ```
 
 For each hypothesis on 8 bits of the key (256 hypotheses), we compute the Pearson correlation coefficient between this HD vector and the power traces at every sample point. The hypothesis that produces the highest spike at the expected sample position corresponds to the correct 8 bits of the key. Repeating this for all 4 bytes of K0_lo, all 4 bytes of K0_hi, and then K1, recovers the full 128-bit secret key.
+
+Unfourtunately, the destination register is also the source register that stores the variable part. Let us cut down to one bit only instead of a nibble, and denote N the nonce bit and K the hypothesis on the key bit. If K=1, then for any nonce bit N, the Hamming distance between the before and after states of register r1 (for instruction at address 0x400216) is: N^(N&K) = N^N = 0. The Pearson Correlation Coefficient (PCC) is undefined. 
+
+
+### New targets
+
+Following the professor's suggestion, we scanned all Boolean instructions
+in the inlined S-box between `trigger_high` and `trigger_low` and
+identified two instructions that satisfy all structural requirements:
+```
+4001fa:  eor.w  r1, r8, r2
+4001fe:  eor.w  r4, r9, r0
+```
+
+### Structural requirements
+
+Both have the form `OP rx, ry, rz` with **three distinct registers**
+
+### Register contents
+
+LOADBYTES is **little-endian** (verified from the loop at `0x40018e`:
+`lsls r4, r3` with r3 starting at 0 places byte[0] into bits[7:0]).
+
+**@ 0x4001fa — `eor.w r1, r8, r2`:**
+
+| Reg | Content at this instruction | Known? |
+|-----|-----------------------------|--------|
+| r8 | K0_hi |  SECRET |
+| r2 | `(K1_hi & ~K0_hi) ^ (N1_hi ^ IV_hi)` |  mix secret+known |
+| r1 | written here | dest |
+
+r2 is built by three preceding instructions (verified line by line):
+```
+4001da:  bic.w r2, r5, r8      ; r2 = K1_hi & ~K0_hi
+4001e8:  eor.w r2, r2, fp      ; r2 ^= N1_hi
+4001ee:  eor.w r2, r2, #0x1000 ; r2 ^= IV_hi
+                                ; → r2 = (K1_hi & ~K0_hi) ^ known_hi
+                                ;   known_hi = N1_hi ^ IV_hi
+```
+
+**@ 0x4001fe — `eor.w r4, r9, r0`:**
+
+| Reg | Content at this instruction | Known? |
+|-----|-----------------------------|--------|
+| r9 | K0_lo |  SECRET |
+| r0 | `IV_lo ^ ((K1_lo^0xf0) & ~K0_lo) ^ N1_lo` |  mix secret+known |
+| r4 | written here | dest |
+
+r0 is built by (verified line by line):
+```
+4001e2:  ldr  r0, [pc,#264]   ; r0 = IV_lo = 0x808C0001
+4001ec:  eors r0, r1            ; r0 ^= r1
+                                ; r1 at this point:
+                                ;   4001de: r1 = (K1_lo^0xf0) & ~K0_lo
+                                ;   4001e4: r1 ^= N1_lo
+                                ; → r0 = IV_lo ^ ((K1_lo^0xf0) & ~K0_lo) ^ N1_lo
+```
+
+### Intermediate value
+
+Using the Boolean identity `A ^ (B & ~A) = A | B`:
+
+**@ 4001fa:**
+```
+r1_new = r8 ^ r2
+       = K0_hi ^ (K1_hi & ~K0_hi) ^ known_hi
+       = (K0_hi | K1_hi) ^ known_hi
+
+where: known_hi[b] = (N1_hi ^ IV_hi)[b]   — computable per trace, byte b
+```
+
+**@ 4001fe:**
+```
+r4_new = r9 ^ r0
+       = K0_lo ^ IV_lo ^ ((K1_lo^0xf0) & ~K0_lo) ^ N1_lo
+       = (K0_lo | K1_lo_mod) ^ known_lo
+
+where: K1_lo_mod   = K1_lo ^ 0x000000F0   (0xf0 only on byte 0, from round const)
+       known_lo[b] = (N1_lo ^ IV_lo)[b]   — computable per trace, byte b
+```
+
+### Why HD is not applicable
+
+**prev(r1) at 4001fa** — last write to r1 before the target:
+```
+4001de:  bic.w r1, r3, r9   ; r1 = (K1_lo^0xf0) & ~K0_lo
+4001e4:  eor.w r1, r1, sl   ; r1 ^= N1_lo
+         → prev(r1) = ((K1_lo^0xf0) & ~K0_lo) ^ N1_lo
+```
+Depends on K0_lo and K1_lo → **key-dependent → HD not applicable**.
+
+**prev(r4) at 4001fe** — r4 is loaded with K1_lo at `0x4001bc`
+(`mov r4, r0` after `LOADBYTES(key+8, 8)`). Scanning every instruction
+between `trigger_high` (4001d4) and 4001fe, r4 is only read (at 4001d6
+as source operand) and never written until the target itself:
+```
+         → prev(r4) = K1_lo = int.from_bytes(KEY[8:12], 'little')
+```
+Depends on K1_lo → **key-dependent → HD not applicable**.

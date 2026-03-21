@@ -65,6 +65,8 @@ docs/tutorials/img/*
 Week*/acquired_power_traces/*.npz
 Week*/tvla_traces/*.npz
 Week*/**/*.npz
+Week3/cpa_traces_long
+Week3/cpa_traces_nullkey
 
 __pycache__/
 
