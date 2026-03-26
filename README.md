@@ -466,3 +466,122 @@ HD_target2(trace i) = HD( ~(IV_lo ^ N1_lo[i]),  ~(IV_lo ^ N1_lo[i]) & K0_lo_hyp 
 For each hypothesis on 8 bits of the key (256 hypotheses), we compute the Pearson correlation coefficient between this HD vector and the power traces at every sample point. The hypothesis that produces the highest spike at the expected sample position corresponds to the correct 8 bits of the key. Repeating this for all 4 bytes of K0_lo, all 4 bytes of K0_hi, and then K1, recovers the full 128-bit secret key.
 
 Unfourtunately, the destination register is also the source register that stores the variable part. Let us cut down to one bit only instead of a nibble, and denote N the nonce bit and K the hypothesis on the key bit. If K=1, then for any nonce bit N, the Hamming distance between the before and after states of register r1 (for instruction at address 0x400216) is: N^(N&K) = N^N = 0. The Pearson Correlation Coefficient (PCC) is undefined. So for this reason HD is not applicable, we have also tried HW but the final results are inconsistent.
+
+### New CPA Strategy: Attack on S-box Intermediate Variable
+
+### Motivation
+
+Following the professor's suggestion, we abandoned the search for specific
+target assembly instructions and instead attacked an **intermediate variable
+of the algorithm directly**, without knowing in advance which register holds
+it, when, or how.
+
+The professor suggested targeting the output of the S-box applied to the
+x4 word of the ASCON state after Round 1.
+
+---
+
+### S-box formula for x4
+
+The full S-box update for x4 (using XOR = +, AND = .) is:
+
+```
+x4_new = x4 + x3 + 1 + (x0 + x4) . x1
+       = N1  XOR  N0  XOR  1  XOR  (IV XOR N1) AND K0
+```
+
+where the state before Round 1 is:
+```
+x0 = IV  = 0x00001000_808C0001   fixed constant, known
+x1 = K0                          secret key bits 0..63
+x3 = N0  = nonce[0..7]           known, varies per trace
+x4 = N1  = nonce[8..15]          known, varies per trace
+```
+
+The terms `1` and `IV AND K0` are constant across traces (IV and KEY are
+both fixed) and do not contribute to the Pearson correlation. Removing
+them leaves the intermediate variable:
+
+```
+intermediate = N0  XOR  N1  XOR  (N1 AND K0)
+```
+
+---
+
+### Byte-level formula
+
+LOADBYTES is **little-endian** (verified from `word.h`:
+`SETBYTE(b,i) = (uint64_t)(b) << (8*i)`, so byte[0] → bits[7:0]).
+
+For byte position `b` (0..7) of the 64-bit word:
+
+```
+N0_b[i]  = nonce[i][b]
+N1_b[i]  = nonce[i][8+b]
+K0_b     = KEY[b]
+
+intermediate_b[i] = N0_b[i]  XOR  N1_b[i]  XOR  (N1_b[i] AND K0_b_hyp)
+```
+
+Only **1 byte of K0** appears per byte position → **256 hypotheses per
+byte**. K1 does not appear in the x4 formula. Repeating for all 8 bytes
+of K0 recovers the full 64-bit K0.
+
+---
+
+### Leakage model
+
+**Hamming Weight (HW)**:
+
+```
+Power(trace i) ≈ HW( intermediate_b[i] ) + noise
+```
+
+---
+
+### Signal verification — known-key diagnostic
+
+Before running the blind attack, we computed the Pearson correlation between
+`HW(intermediate_b)` and the power traces using the true key. The result
+confirmed that a **visible correlation peak exists** for all 8 byte positions
+(|r| up to 0.26), concentrated in the sample range 468–588. This confirms
+that the leakage model is correct and the signal is present in the traces.
+
+---
+
+### CPA attack results
+
+The blind CPA attack (256 hypotheses per byte, `max |Pearson r|` over all
+T samples) was run on 10 000 traces. All 8 bytes failed:
+```
+byte 0: recovered=0xff  |r|=0.4043  WRONG  (true=0x00)
+byte 1: recovered=0x00  |r|=0.2495  WRONG  (true=0x11)
+byte 2: recovered=0x00  |r|=0.2744  WRONG  (true=0x22)
+byte 3: recovered=0x00  |r|=0.2757  WRONG  (true=0x33)
+byte 4: recovered=0xcc  |r|=0.2509  WRONG  (true=0x44)
+byte 5: recovered=0xb0  |r|=0.1725  WRONG  (true=0x55)
+byte 6: recovered=0x9b  |r|=0.1597  WRONG  (true=0x66)
+byte 7: recovered=0x88  |r|=0.4274  WRONG  (true=0x77)
+```
+
+The winning hypothesis for every byte should correspond to a nonce-only
+computation physically present in the trace window — likely `N0 XOR N1`,
+which the ROUND function computes explicitly as `s.x[4] ^= s.x[3]` before
+the S-box — rather than to the true key-dependent signal. This nonce-only
+term should be producing a spurious correlation stronger than the actual
+key-dependent leakage, effectively masking the correct key byte.
+
+
+### Open question
+
+The fundamental issue is that `s.x[4] ^= s.x[3]` — a nonce-only operation
+— is computed inside the trigger window and produces a stronger correlation
+than the key-dependent S-box output. Two possible solutions:
+
+1. **Move `trigger_high()` after `s.x[4] ^= s.x[3]`** so that the
+   nonce-only operation is excluded from the captured window. This is not
+   algorithmically meaningful but is a standard measurement choice in SCA.
+
+2. **Include the linear diffusion layer** as the professor suggested, hoping
+   that the rotations break up the nonce-only term sufficiently.
+
