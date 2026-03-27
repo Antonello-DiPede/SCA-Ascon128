@@ -1,0 +1,3 @@
+[submodule "src/minunit"]
+	path = src/minunit
+	url = https://github.com/siu/minunit.git
