@@ -592,19 +592,68 @@ correlation stronger than the actual key-dependent leakage, effectively
 masking the correct key byte.
 
 ---
-
-### Open question
-
-The fundamental issue is that `s.x[4] ^= s.x[3]` — a nonce-only operation
-— is computed inside the trigger window and produces a stronger correlation
-than the key-dependent S-box output. Two possible solutions:
-
-1. **Move `trigger_high()` after `s.x[4] ^= s.x[3]`** so that the
-   nonce-only operation is excluded from the captured window. Note that
-   this approach may be complicated by compiler reordering — we already
-   observed the compiler moving operations across the trigger boundary
-   despite optimization flags and memory barriers.
-2. **Include the linear diffusion layer** as the professor suggested,
-   hoping that the rotations break up the nonce-only term sufficiently.
-
 ## Week 4
+
+### Automatic Synchronizer
+
+The professor suggested using a **nonce-only instruction as a timing
+anchor** to identify the search window automatically, without any key
+knowledge. The idea: the instruction `s.x[4] ^= s.x[3]` XORs two known
+nonce words and produces a strong, key-independent power spike that can
+be located by correlation analysis.
+
+#### Synchronizer construction
+
+We compute the Pearson correlation between `HW(N0_lo XOR N1_lo)` — the
+Hamming Weight of the 32-bit XOR of the lower halves of N0 and N1 — and
+the power traces. Operating at 32-bit granularity produces approximately
+4× stronger signal than byte-level analysis, yielding a sharp and
+unambiguous timing reference.
+```
+sync_lo = argmax |corr( HW(N0_lo XOR N1_lo), traces )|
+        = sample 496,  |r| = 0.52
+```
+
+No key knowledge is used in this computation — N0 and N1 are fully known
+for every trace.
+
+#### Search window
+
+The search window is defined as a fixed interval after `sync_lo`:
+```
+WINDOW = [sync_lo, sync_lo + 100] = [496, 596]
+```
+
+The window starts at `sync_lo` (not after) to ensure coverage of all
+byte positions, including those whose true peak coincides with the nonce
+spike. The width of 100 samples is conservative — wide enough to contain
+the S-box leakage for all bytes without requiring any knowledge of where
+exactly the peak falls. The same window is applied uniformly to all 8
+bytes.
+
+#### Results
+
+Running the blind CPA attack with the automatic window on 360,000 traces:
+```
+byte 0: recovered=0x00  OK     (true=0x00)  |r|=0.2442
+byte 1: recovered=0x00  WRONG  (true=0x11)  |r|=0.2554  rank #5
+byte 2: recovered=0x22  OK     (true=0x22)  |r|=0.3329
+byte 3: recovered=0x00  WRONG  (true=0x33)  |r|=0.2616  rank #4
+byte 4: recovered=0x44  OK     (true=0x44)  |r|=0.2409
+byte 5: recovered=0x55  OK     (true=0x55)  |r|=0.1808
+byte 6: recovered=0x64  WRONG  (true=0x66)  |r|=0.1907  rank #2
+byte 7: recovered=0x00  WRONG  (true=0x77)  |r|=0.2897  rank #114
+```
+
+**4 out of 8 bytes correctly recovered** with no key knowledge used at
+any stage.
+
+#### Possible Failure analysis
+
+Bytes 1, 3, 7 fail because `k_hyp = 0x00` always produces
+`N0_b XOR N1_b` regardless of IV_b — the AND term vanishes —
+and this correlates with the nonce spike inside the window.
+
+Byte 6 (rank #2, gap = 0.0004) fails because the winner `0x64`
+differs from the true key `0x66` by only 1 bit — a fundamental
+limit of the HW model at byte granularity.
