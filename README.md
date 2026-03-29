@@ -648,12 +648,12 @@ byte 7: recovered=0x00  WRONG  (true=0x77)  |r|=0.2897  rank #114
 **4 out of 8 bytes correctly recovered** with no key knowledge used at
 any stage.
 
-#### Possible Failure analysis
+#### Failure analysis
 
-Bytes 1, 3, 7 fail because `k_hyp = 0x00` always produces
-`N0_b XOR N1_b` regardless of IV_b — the AND term vanishes —
-and this correlates with the nonce spike inside the window.
-
-Byte 6 (rank #2, gap = 0.0004) fails because the winner `0x64`
-differs from the true key `0x66` by only 1 bit — a fundamental
-limit of the HW model at byte granularity.
+Bytes 1 and 3 fail because `k_hyp = 0x00` always produces `N0_b XOR N1_b`
+— the AND term `(~(IV_b ^ N1_b) & 0x00)` vanishes for any IV_b — and this
+correlates with the nonce spike inside the window.
+Byte 6 (rank #2, gap = 0.0004) fails because the signal is too weak to
+discriminate between hypotheses differing by a single bit.
+Byte 7 (rank #114) fails because its true S-box leakage falls at sample 468,
+before sync_lo = 496, outside the search window.
