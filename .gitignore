@@ -67,7 +67,10 @@ Week*/tvla_traces/*.npz
 Week*/**/*.npz
 Week3/cpa_traces_long
 Week3/cpa_traces_nullkey
-Week3/images
+Week*/images
+Week4/cpa_traces_long
+Week4/cpa_traces
+Week4/cpa_traces_random_key
 __pycache__/
 
 # for building the project as a sdist and wheel for pypi
