@@ -99,34 +99,33 @@ void masked_uint64_t_copy(masked_uint64_t b, const masked_uint64_t a)
  * @param[in,out] a        masked value to refresh
  * @param[in]     n_shares number of shares of a
  */
-void _secure_refresh(masked_uint64_t a, const size_t n_shares)
+void _secure_refresh(uint64_t *a, const size_t n_shares)
 {
+  if(n_shares == 1)
+  {
+    return;
+  }
   if(n_shares == 2)
   {
     uint64_t r = next();
     a[0] ^= r;
     a[1] ^= r;
+    return;
   }
-  else
+  for(size_t i = 0; i < n_shares / 2; ++i)
   {
-    for(size_t i = 0; i < n_shares / 2; ++i)
-    {
-      uint64_t r = next();
-      a[i] ^= r;
-      a[n_shares / 2 + i] ^= r;
-    }
-    uint64_t *x = a;
-    uint64_t *y = a + (n_shares / 2);
+    uint64_t r = next();
+    a[i] ^= r;
+    a[n_shares / 2 + i] ^= r;
+  }
+  _secure_refresh(a, n_shares / 2);
+  _secure_refresh(a + n_shares / 2, n_shares - n_shares / 2);
 
-    _secure_refresh(x, n_shares / 2);
-    _secure_refresh(y, n_shares - n_shares / 2);
-
-    for(size_t i = 0; i < n_shares / 2; ++i)
-    {
-      uint64_t r = next();
-      a[i] = r ^ x[i];
-      a[n_shares / 2 + i] = r ^ y[i];
-    }
+  for(size_t i = 0; i < n_shares / 2; ++i)
+  {
+    uint64_t r = next();
+    a[i] ^= r;
+    a[n_shares / 2 + i] ^= r;
   }
 }
 
