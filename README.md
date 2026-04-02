@@ -621,12 +621,10 @@ for every trace.
 
 The search window is defined as a fixed interval after `sync_lo`:
 ```
-WINDOW = [sync_lo, sync_lo + 100] = [496, 596]
+WINDOW = [sync_lo + 1, sync_lo + 31] = [497, 527]
 ```
 
-The window starts at `sync_lo` (not after) to ensure coverage of all
-byte positions, including those whose true peak coincides with the nonce
-spike. The width of 100 samples is conservative — wide enough to contain
+The window starts immediately after `sync_lo`. The width of 30 samples is conservative — wide enough to contain
 the S-box leakage for all bytes without requiring any knowledge of where
 exactly the peak falls. The same window is applied uniformly to all 8
 bytes.
@@ -635,14 +633,14 @@ bytes.
 
 Running the blind CPA attack with the automatic window on 360,000 traces:
 ```
-byte 0: recovered=0x00  OK     (true=0x00)  |r|=0.2442
-byte 1: recovered=0x00  WRONG  (true=0x11)  |r|=0.2554  rank #5
-byte 2: recovered=0x22  OK     (true=0x22)  |r|=0.3329
-byte 3: recovered=0x00  WRONG  (true=0x33)  |r|=0.2616  rank #4
-byte 4: recovered=0x44  OK     (true=0x44)  |r|=0.2409
-byte 5: recovered=0x55  OK     (true=0x55)  |r|=0.1808
-byte 6: recovered=0x64  WRONG  (true=0x66)  |r|=0.1907  rank #2
-byte 7: recovered=0x00  WRONG  (true=0x77)  |r|=0.2897  rank #114
+ byte 0: recovered=0x00  |r|=0.1979  peak@s520  OK [OK]
+ byte 1: recovered=0x91  |r|=0.2521  peak@s520  WRONG [X] (true=0x11)
+ byte 2: recovered=0x22  |r|=0.3329  peak@s520  OK [OK]
+ byte 3: recovered=0x3b  |r|=0.2489  peak@s520  WRONG [X] (true=0x33)
+ byte 4: recovered=0x44  |r|=0.2409  peak@s512  OK [OK]
+ byte 5: recovered=0x55  |r|=0.1808  peak@s512  OK [OK]
+ byte 6: recovered=0x64  |r|=0.1907  peak@s512  WRONG [X] (true=0x66)
+ byte 7: recovered=0x00  |r|=0.2897  peak@s524  WRONG [X] (true=0x77)
 ```
 
 **4 out of 8 bytes correctly recovered** with no key knowledge used at
@@ -650,10 +648,53 @@ any stage.
 
 #### Failure analysis
 
-Bytes 1 and 3 fail because `k_hyp = 0x00` always produces `N0_b XOR N1_b`
-— the AND term `(~(IV_b ^ N1_b) & 0x00)` vanishes for any IV_b — and this
-correlates with the nonce spike inside the window.
-Byte 6 (rank #2, gap = 0.0004) fails because the signal is too weak to
-discriminate between hypotheses differing by a single bit.
-Byte 7 (rank #114) fails because its true S-box leakage falls at sample 468,
-before sync_lo = 496, outside the search window.
+Bytes 1, 3 and 6 fail due to a fundamental limit of the HW model. In each
+case, the winning hypothesis differs from the true key by exactly 1 bit:
+
+    byte 1: winner=0x91, true=0x11  →  0x91 XOR 0x11 = 0x80  (bit 7)
+    byte 3: winner=0x3b, true=0x33  →  0x3b XOR 0x33 = 0x08  (bit 3)
+    byte 6: winner=0x64, true=0x66  →  0x64 XOR 0x66 = 0x02  (bit 1)
+
+When two hypotheses differ by a single bit at position j, their intermediate
+values differ only in that bit, so the HW difference per trace is:
+
+    HW(intermediate(k_true)) - HW(intermediate(k_winner)) ∈ {-1, 0, +1}
+
+This was verified empirically: the HW difference takes exactly 3 distinct
+values across all 360,000 traces. The resulting correlation gap between the correct and winning hypothesis
+ranges from 0.0004 (byte 6) to 0.015 (bytes 1 and 3) — too small to be reliable given the physical noise of the device. This is a structural limit of the byte-level HW model: no window adjustment, trace count increase, or joint 2-byte attack can resolve it, as the discriminating signal is intrinsically too small relative to the physical noise of the device.
+
+Byte 7 (rank #114, winner=0x00) fails for a different reason: its true
+S-box leakage falls at sample 468, before sync_lo = 496, and is therefore
+outside the search window. Why this ? We are inspecting this, trying to found the instruction that cause this.
+
+### Attempts to improve K0 recovery beyond 4/8
+
+#### Window refinement
+
+Following the professor's suggestion, a second synchronization anchor was
+investigated to narrow the search window.
+No nonce-only instruction exists after the target in the current firmware
+assembly. A right anchor therefore cannot be constructed
+honestly from this firmware.
+
+#### Joint 2-byte attack
+
+The CPA was also run attacking two bytes simultaneously (65,536 hypotheses
+per pair), using the combined leakage model
+`HW(intermediate_b1) + HW(intermediate_b2)`. The result is identical to
+the single-byte attack: 4/8 bytes correctly recovered. The joint model does
+not help because the failing bytes are blocked by the single-bit HW
+discrimination problem described above — adding a second byte does not
+increase the separation between hypotheses that differ by 1 bit in the
+first byte.
+
+#### Next step: nibble attack after the linear layer
+
+As suggested by the professor, the natural next step is to attack a nibble
+of the state after the linear diffusion layer, where each output bit depends
+on 3 key bits (2^12 = 4,096 hypotheses per nibble). This approach should avoid
+the nonce spike problem and the single-bit HW limit. However, it requires
+modifying the firmware to output `s->x[2]`, `s->x[3]` and `s->x[4]` after
+the ROUND call, forcing the compiler to preserve the full linear diffusion
+layer in the assembly.
