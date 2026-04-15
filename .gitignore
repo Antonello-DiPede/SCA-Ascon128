@@ -72,7 +72,8 @@ Week4/cpa_traces_long
 Week4/cpa_traces
 Week4/cpa_traces_random_key
 __pycache__/
-
+**/.ipynb_checkpoints/
+**/cpa_traces*/
 # for building the project as a sdist and wheel for pypi
 /build/
 /dist/
