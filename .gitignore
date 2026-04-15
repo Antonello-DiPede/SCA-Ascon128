@@ -45,7 +45,6 @@ firmware/**/*.map
 firmware/**/*.sym
 *.o.s
 **/1
-Week4/acquire_traces.ipynb
 # Explicit listing of the build artifacts so that they are not included in
 # commits
 *.elf
