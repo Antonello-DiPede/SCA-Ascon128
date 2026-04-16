@@ -1025,3 +1025,19 @@ Total bits correct: 64/64
 **Full K1 (64/64 bits) recovered with 30,000 traces.** Combined with the K0
 result, the complete 128-bit secret key is recovered from 30,000 traces per
 stage, with no key knowledge used at any point in the derivation.
+
+#### Blind Validation
+
+To confirm that the attack generalises beyond the development key, a
+blind version of the notebook (`cpa_blind_attack.ipynb`) was produced.
+This notebook loads traces from a separate directory (`cpa_traces_fresh`),
+runs the full K0 and K1 nibble attack pipeline, and prints the recovered
+128-bit key. The true key is never loaded, imported, or referenced at any
+point in the notebook — no comparison with ground truth is made and no
+key-derived parameter is used.
+
+The blind notebook was run against three independent keys, each with a
+fresh set of 30,000 traces. The full 128-bit key was recovered correctly
+in all three cases, confirming that the nibble-level CPA attack on the
+linear diffusion layer is robust across keys and does not rely on any
+property specific to the development key.
