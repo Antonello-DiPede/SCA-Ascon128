@@ -876,3 +876,152 @@ Total bits correct: 64/64
 traces required by the previous byte-level attack which recovered only 4/8
 bytes. The attack was also verified on a randomly generated key with the
 same result.
+
+---
+
+### Nibble Attack on s->x[1] after the Linear Diffusion Layer
+
+#### Motivation
+
+With K0 fully recovered, the natural target for K1 is s->x[1] after the
+linear diffusion layer. The t.x[2] and t.x[3] routes were ruled out due to
+complement symmetry: flipping all K1 bits produces an identical HW
+distribution, making the correct and wrong hypothesis indistinguishable by
+correlation. t.x[1] does not suffer from this problem because K0 is known
+and breaks the symmetry — flipping K1[i] changes the intermediate only when
+N0[i] differs from the K0[i]-dependent mask, which varies across traces.
+
+---
+
+#### Attack Target
+
+The linear diffusion layer of ASCON computes:
+
+```
+s->x[1][i] = t.x[1][i] ^ t.x[1][(i+61) % 64] ^ t.x[1][(i+39) % 64]
+```
+
+For a nibble (4 consecutive bits), the number of distinct K1 bits involved
+is normally 12. However, a structural collision reduces this to **11** for
+every nibble: within any nibble starting at position n, the term
+(n + 3 + 61) % 64 = n causes bit n to be reached by both i=0 with delta=0
+and i=3 with delta=61 inside the same nibble. This gives
+**2^11 = 2048 hypotheses** per nibble, making the attack approximately
+twice as fast as the K0 attack.
+
+---
+
+
+#### Honest Search Window Derivation
+
+**Anchor.**
+The same synchronization anchor `sync_lo` used for K0 is reused here,
+derived from correlating `HW(N0_lo XOR N1_lo)` with the power traces —
+no key knowledge required. In our traces: `sync_lo = 456`.
+
+**Lower bound — `sync_lo + 116`.**
+From the `.lss`, the linear diffusion of `s->x[1]` begins at:
+
+```
+400260:  lsls r6, r1, #3   ; first instruction of ROR(t.x[1], 61)
+```
+
+Between the anchor (`0x4001f4`) and this instruction there are 29 ARM
+instructions:
+
+```
+29 instructions × 4 samples/instruction = 116 samples
+WIN_S = sync_lo + 116 = 572
+```
+
+The attribution of `0x400260` to x[1] (and not x[0], which is computed
+immediately before) follows from the shift constant. ROR(t.x[0], 19) and
+ROR(t.x[0], 28) decompose into shifts of #13/#19 and #4/#28 on a 32-bit
+register pair — none uses #3. ROR(t.x[1], 61) by contrast is a left rotate
+by 3, whose first partial product is r1 << 3, matching exactly the
+`lsls r6, r1, #3` at `0x400260`.
+
+**Upper bound — sample 999.**
+The final writes to r6 (x[1]_hi) and r9 (x[1]_lo) are established by
+tracing all instructions that modify them in the x[1] diffusion block:
+
+```
+400260:  lsls  r6, r1, #3          ; r6  = t.x[1]_hi << 3
+40026c:  orr.w r6, r6, r0, lsr #29 ; r6 |= ROR(t.x[1], 61)_hi
+40027c:  eors  r6, r5              ; r6 ^= ROR(t.x[1], 39)_hi
+400284:  eors  r6, r1              ; r6 ^= t.x[1]_hi  ← final write
+
+400268:  mov.w r9, r0, lsl #3      ; r9  = t.x[1]_lo << 3
+400278:  orr.w r9, r9, r1, lsr #29 ; r9 |= ROR(t.x[1], 61)_lo
+40027e:  eor.w r9, r9, ip          ; r9 ^= ROR(t.x[1], 39)_lo
+400294:  eor.w r9, r9, r0          ; r9 ^= t.x[1]_lo  ← final write
+```
+
+After `0x400294`, ROUND returns to init_round1, which immediately calls
+`trigger_low()` at `0x4002b0`. The acquisition window is closed by
+trigger_low and the trace ends at sample 999 by construction. r6 and r9
+therefore hold s->x[1]_hi and s->x[1]_lo — both key-dependent — for every
+remaining sample from `0x400294` until the trace ends.
+
+```
+WIN_S = sync_lo + 116 = 572
+WIN_E = 999
+Width = 427 samples
+```
+
+---
+
+#### Redundancy and Majority Vote
+
+Each bit of K1 is covered by 3 nibbles via the three rotation offsets
+[0, 61, 39], with the exception of bits at positions j where j % 4 == 0,
+which receive only 2 votes due to the structural collision described above.
+For bits with 3 votes, the majority determines the recovered value. For
+bits with 2 votes, ties are broken by the higher accumulated peak |r|
+across the two covering nibbles.
+
+---
+
+#### Results
+
+The attack was run on **30,000 traces** with the honest window derived above.
+Per-nibble results:
+
+| Nibble | Peak \|r\| | Bits OK |
+|--------|-----------|---------|
+| 0–3    | 0.0672    | 10/11   |
+| 4–7    | 0.0882    | 10/11   |
+| 8–11   | 0.1390    | 11/11   |
+| 12–15  | 0.1056    | 11/11   |
+| 16–19  | 0.0865    | 11/11   |
+| 20–23  | 0.0783    | 9/11    |
+| 24–27  | 0.1073    | 11/11   |
+| 28–31  | 0.0576    | 8/11    |
+| 32–35  | 0.0713    | 8/11    |
+| 36–39  | 0.1105    | 10/11   |
+| 40–43  | 0.1632    | 11/11   |
+| 44–47  | 0.1562    | 11/11   |
+| 48–51  | 0.1475    | 11/11   |
+| 52–55  | 0.1455    | 11/11   |
+| 56–59  | 0.1552    | 11/11   |
+| 60–63  | 0.1307    | 11/11   |
+
+K1 reconstruction after majority vote:
+
+```
+byte 0: recovered=0x6d  true=0x6d  OK
+byte 1: recovered=0xcd  true=0xcd  OK
+byte 2: recovered=0x5b  true=0x5b  OK
+byte 3: recovered=0x54  true=0x54  OK
+byte 4: recovered=0xaa  true=0xaa  OK
+byte 5: recovered=0x03  true=0x03  OK
+byte 6: recovered=0x27  true=0x27  OK
+byte 7: recovered=0x78  true=0x78  OK
+
+K1 recovered : 6dcd5b54aa032778
+Total bits correct: 64/64
+```
+
+**Full K1 (64/64 bits) recovered with 30,000 traces.** Combined with the K0
+result, the complete 128-bit secret key is recovered from 30,000 traces per
+stage, with no key knowledge used at any point in the derivation.
