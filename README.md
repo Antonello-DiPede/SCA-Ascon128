@@ -1029,7 +1029,7 @@ stage, with no key knowledge used at any point in the derivation.
 #### Blind Validation
 
 To confirm that the attack generalises beyond the development key, a
-blind version of the notebook (`cpa_blind_attack.ipynb`) was produced.
+blind version of the notebook (`Week5/cpa_blind_attack.ipynb`) was produced.
 This notebook loads traces from a separate directory (`cpa_traces_fresh`),
 runs the full K0 and K1 nibble attack pipeline, and prints the recovered
 128-bit key. The true key is never loaded, imported, or referenced at any
