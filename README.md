@@ -698,3 +698,181 @@ the nonce spike problem and the single-bit HW limit. However, it requires
 modifying the firmware to output `s->x[2]`, `s->x[3]` and `s->x[4]` after
 the ROUND call, forcing the compiler to preserve the full linear diffusion
 layer in the assembly.
+
+
+## Week 5
+
+### Nibble Attack on s->x[4] after the Linear Diffusion Layer
+
+#### Motivation
+
+The byte-level CPA attack on `t.x[4]` (S-box output) was limited by two
+structural problems that could not be resolved by increasing the trace count
+or adjusting the search window:
+
+1. **Single-bit HW discrimination limit.** For bytes 1, 3 and 6, the winning
+   hypothesis differed from the true key by exactly 1 bit. The correlation gap
+   between the correct and winning hypothesis ranged from 0.0004 to 0.015 —
+   too small to be reliable given the physical noise of the device.
+
+Following the professor's suggestion, we attacked a nibble (4 bits) of the
+state **after the linear diffusion layer**, where each output bit depends on
+3 key bits instead of 1. This larger hypothesis space provides better
+discrimination and the leakage occurs at a different time than the nonce spike.
+
+---
+
+#### Firmware Modification
+
+The original firmware did not output `s->x[4]` after the ROUND call. As a
+result, the compiler treated the linear diffusion of x4 as dead code and
+eliminated it entirely during optimization. The fix was to add:
+
+```c
+STOREBYTES(out + 16, s.x[4], 8);
+```
+
+to the output sent via SimpleSerial, forcing the compiler to preserve the
+full linear diffusion of x4 in the assembly. New traces were then acquired
+with this modified firmware.
+
+---
+
+#### Attack Target
+
+The linear diffusion layer of ASCON computes:
+
+```
+s->x[4][i] = t.x[4][i] ^ t.x[4][(i+7) % 64] ^ t.x[4][(i+41) % 64]
+```
+
+where `t.x[4]` is the S-box output:
+
+```
+t.x[4] = (N0 ^ N1) ^ (~(IV ^ N1) & K0)
+```
+
+Each output bit `s->x[4][i]` depends on **3 key bits**: K0[i], K0[(i+7)%64],
+K0[(i+41)%64]. For a nibble (4 consecutive bits), the number of distinct key
+bits involved is **12**, giving **2^12 = 4096 hypotheses** per nibble.
+
+Repeating the attack over all 16 nibbles (bits 0–3, 4–7, ..., 60–63) recovers
+the full 64-bit K0.
+
+---
+
+#### Redundancy and Majority Vote
+
+Each bit of K0 appears in exactly **3 different nibbles** by construction of
+the linear diffusion formula. Specifically, K0[j] appears in:
+
+- the nibble attacking bit j (as the first term)
+- the nibble attacking bit (j−7) % 64 (as the second term)
+- the nibble attacking bit (j−41) % 64 (as the third term)
+
+Each nibble produces an independent vote for each key bit it covers. The
+final value of each K0 bit is determined by **majority vote** across the 3
+nibbles that cover it. This provides robustness: even if one nibble recovers
+a bit incorrectly, the other two correct votes override it.
+
+---
+
+#### Honest Search Window Derivation
+
+**Anchor.**
+The synchronization anchor `sync_lo` is found by correlating `HW(N0_lo XOR N1_lo)`
+with the power traces — no key knowledge required. This identifies the sample
+where the instruction:
+```
+4001f4:  eors r0, r6       ; s->x[4] ^= s->x[3]  (N0 XOR N1)
+```
+executes. In our traces: `sync_lo = 456`.
+
+**Lower bound — `sync_lo + 160`.**
+From the `.lss`, the linear diffusion of `s->x[4]` begins at:
+```
+400282:  lsrs r5, r3, #7   ; first instruction of ROR(t.x[4], 7)
+```
+Between the anchor (`0x4001f4`) and this instruction (`0x400282`) there are
+40 ARM instructions. The SAM4S runs at 7.36 MHz and the ChipWhisperer Husky
+samples at 4× the target clock, so each instruction corresponds to 4 samples:
+
+```
+40 instructions × 4 samples/instruction = 160 samples
+WIN_S = sync_lo + 160 = 616
+```
+
+**Upper bound — sample 999.**
+From the `.lss`, the last instruction that writes the final value of
+`s->x[4]_lo` into register r8 is:
+```
+4002ac:  eor.w r8, r8, r2  ; final write of s->x[4]_lo
+```
+Immediately after, `trigger_low()` is called. By the ARM AAPCS calling
+convention, r8 is a callee-saved register — `trigger_low` and all functions
+it calls internally use only r0–r5 and never modify r8. Therefore r8 remains
+loaded with the key-dependent value for the entire remainder of the trace.
+
+The firmware is structured as:
+```c
+trigger_high();
+ROUND(&s, 0xf0);
+trigger_low();
+```
+The acquisition window contains exactly `ROUND` + `trigger_low` and nothing
+else. The trace ends at sample 999 by construction — this is the physical
+limit of the 1000-sample acquisition window. No key knowledge is used to
+determine this bound.
+
+```
+WIN_S = sync_lo + 160 = 616
+WIN_E = 999
+Width = 384 samples
+```
+
+---
+
+#### Results
+
+The attack was run on **30,000 traces** with the honest window derived above.
+Per-nibble results:
+
+| Nibble | Peak \|r\| | Bits OK |
+|--------|-----------|---------|
+| 0–3    | 0.0777    | 12/12   |
+| 4–7    | 0.1430    | 12/12   |
+| 8–11   | 0.1377    | 12/12   |
+| 12–15  | 0.1517    | 12/12   |
+| 16–19  | 0.1326    | 12/12   |
+| 20–23  | 0.1602    | 12/12   |
+| 24–27  | 0.1393    | 12/12   |
+| 28–31  | 0.1500    | 12/12   |
+| 32–35  | 0.1592    | 7/12    |
+| 36–39  | 0.1815    | 10/12   |
+| 40–43  | 0.2148    | 9/12    |
+| 44–47  | 0.2738    | 12/12   |
+| 48–51  | 0.2825    | 12/12   |
+| 52–55  | 0.1898    | 9/12    |
+| 56–59  | 0.2650    | 12/12   |
+| 60–63  | 0.2651    | 12/12   |
+
+K0 reconstruction after majority vote:
+
+```
+byte 0: recovered=0x00  true=0x00  OK
+byte 1: recovered=0x11  true=0x11  OK
+byte 2: recovered=0x22  true=0x22  OK
+byte 3: recovered=0x33  true=0x33  OK
+byte 4: recovered=0x44  true=0x44  OK
+byte 5: recovered=0x55  true=0x55  OK
+byte 6: recovered=0x66  true=0x66  OK
+byte 7: recovered=0x77  true=0x77  OK
+
+K0 recovered : 0011223344556677
+Total bits correct: 64/64
+```
+
+**Full K0 (64/64 bits) recovered with 30,000 traces**, compared to 360,000
+traces required by the previous byte-level attack which recovered only 4/8
+bytes. The attack was also verified on a randomly generated key with the
+same result.
