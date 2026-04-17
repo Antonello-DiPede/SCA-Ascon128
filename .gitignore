@@ -83,3 +83,8 @@ software/chipwhisperer/logs/*
 !**/ChipWhisperer-CW305.bin
 !**/ChipWhisperer-Husky.bin
 *Zone.Identifier
+Week2/
+Week3/
+Week4/
+Week5/
+firmware/mcu/simpleserial-ascon/.ipynb_checkpoints/

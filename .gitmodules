@@ -34,3 +34,6 @@
 [submodule "docs/source/cw_tips_tricks"]
 	path = docs/source/cw_tips_tricks
 	url = https://github.com/newaetech/cw_tips_tricks.git
+[submodule "src/minunit"]
+	path = src/minunit
+	url = https://github.com/siu/minunit.git
