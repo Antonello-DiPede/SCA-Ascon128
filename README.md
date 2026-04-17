@@ -1041,3 +1041,15 @@ fresh set of 30,000 traces. The full 128-bit key was recovered correctly
 in all three cases, confirming that the nibble-level CPA attack on the
 linear diffusion layer is robust across keys and does not rely on any
 property specific to the development key.
+
+#### Minimum Traces to Disclose (MTD)
+
+The minimum number of traces required was evaluated empirically across
+multiple keys using binary search. For all keys tested, 22,500 traces
+were sufficient for full 128-bit key recovery. Below this threshold,
+the attack fails on the weakest nibble (4–7 of K0), which produces an
+insufficient correlation peak for certain key values, causing the
+majority vote to return an incorrect bit. Acquisition of 22,500 traces
+takes under 5 minutes on the ChipWhisperer Husky at the sampling rate
+used, confirming that the attack is practical with a minimal physical
+access budget.
