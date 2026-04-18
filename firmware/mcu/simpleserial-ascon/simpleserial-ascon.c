@@ -147,6 +147,48 @@ uint8_t masked_init(uint8_t *nonce, uint8_t len)
     return 0x00;
 }
 
+uint8_t masked_init_round1(uint8_t *nonce_in, uint8_t len)
+{
+    (void)len;
+
+    /* Fresh masks before every trace */
+    uint64_t K0_raw = LOADBYTES(key, 8);
+    uint64_t K1_raw = LOADBYTES(key + 8, 8);
+    mask(K0_m, K0_raw);
+    mask(K1_m, K1_raw);
+
+    /* Load nonce (public) */
+    uint64_t N0 = LOADBYTES(nonce_in,     8);
+    uint64_t N1 = LOADBYTES(nonce_in + 8, 8);
+
+    /* Initialize masked state */
+    masked_ascon_state_t s;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[0][i] = 0;
+    s.x[0][0] = ASCON_128A_IV;
+    masked_uint64_t_copy(s.x[1], K0_m);
+    masked_uint64_t_copy(s.x[2], K1_m);
+    for (size_t i = 0; i < N_SHARES; i++) s.x[3][i] = 0;
+    s.x[3][0] = N0;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[4][i] = 0;
+    s.x[4][0] = N1;
+
+    trigger_high();
+    MASKED_ROUND(&s, 0xf0);   /* round 1 only */
+    trigger_low();
+
+    /* Unmask x[4] and send output — forces compiler to keep MASKED_ROUND */
+    uint64_t out0, out1, out4;
+    unmask(&out0, s.x[0]);
+    unmask(&out1, s.x[1]);
+    unmask(&out4, s.x[4]);
+    uint8_t out[24];
+    STOREBYTES(out,      out0, 8);
+    STOREBYTES(out + 8,  out1, 8);
+    STOREBYTES(out + 16, out4, 8);
+    simpleserial_put('r', 24, out);
+    return 0x00;
+}
+
 /* ------------------------------------------------------------------
  * main
  * ------------------------------------------------------------------ */
@@ -161,7 +203,8 @@ int main(void)
     simpleserial_addcmd('k', 16, set_key);
     simpleserial_addcmd('u', 16, encrypt);
     simpleserial_addcmd('m', 16, masked_encrypt);
-    simpleserial_addcmd('p', 16, masked_init);
+    //simpleserial_addcmd('p', 16, masked_init);
+    simpleserial_addcmd('p', 16, masked_init_round1);
 
     while (1)
         simpleserial_get();
