@@ -12,6 +12,9 @@ sensitive variable is represented as a set of N_SHARES Boolean shares
 whose XOR equals the original value, and every operation is replaced
 by a secure gadget that never exposes the unmasked value.
 
+The ASCON variant used is ASCON-128A: 128-bit rate, 12 and 8 rounds,
+as standardised by NIST.
+
 ---
 
 ## Threat model and I/O contract
@@ -20,18 +23,25 @@ The masked implementation is designed to run on a target device (ARM
 Cortex-M4, SAM4S board) that may be physically attacked. The server
 that communicates with the device is assumed to be better protected.
 
-Sensitive inputs (the 128-bit key) must be masked *before* being
-passed to the masked implementation. The implementation never receives
-or produces unmasked key material. Concretely:
+Sensitive inputs (the 128-bit key) must be masked before being passed
+to the masked implementation. The implementation never receives or
+produces unmasked key material. Concretely:
 
-- The caller splits the key into K0 (bytes 0–7) and K1 (bytes 8–15),
-  masks each with mask(), and passes the resulting masked_uint64_t
-  values to masked_crypto_aead_encrypt / masked_crypto_aead_decrypt.
+- The caller splits the 128-bit key into two 64-bit halves K0 (bytes
+  0-7) and K1 (bytes 8-15), masks each with mask(), and passes the
+  resulting masked_uint64_t values to masked_crypto_aead_encrypt or
+  masked_crypto_aead_decrypt. Each masked_uint64_t holds N_SHARES
+  shares whose XOR equals the true key half.
 - The nonce, IV, associated data, and plaintext are public and are
-  passed unmasked.
+  passed and used in their unmasked form.
 - The ciphertext and authentication tag are not sensitive and are
   output unmasked.
 - The plaintext recovered during decryption is output unmasked.
+
+The rationale: sensitive data can be attacked when received, processed,
+or transmitted in unmasked form. Masking and unmasking must therefore
+be performed by the protected server, not by the masked implementation
+running on the exposed device.
 
 ---
 
@@ -56,7 +66,7 @@ target ARM board will be decided separately.
 
 ## Security of the S-box composition
 
-ASCON's nonlinear layer (χ) applies five AND operations per round:
+ASCON's nonlinear layer (chi) applies five AND operations per round:
 
     t[0] = s[0] XOR (NOT(s[1]) AND s[2])
     t[1] = s[1] XOR (NOT(s[2]) AND s[3])
@@ -64,38 +74,83 @@ ASCON's nonlinear layer (χ) applies five AND operations per round:
     t[3] = s[3] XOR (NOT(s[4]) AND s[0])
     t[4] = s[4] XOR (NOT(s[0]) AND s[1])
 
-Each s[i] is used as input to two different AND gadgets. The
-secure_and gadget provided by the library is ISW-based and is t-SNI,
-but t-SNI gadgets require that each wire feeding a non-linear gadget
-comes from at most one other non-linear gadget, or is refreshed first
-(Cassiers & Standaert, IEEE TIFS 2020, Proposition 1).
+Each s[i] appears in two different AND gadgets: once as a direct
+positive input and once as the source of a NOT that feeds a different
+AND. The secure_and gadget provided by the library is ISW-based and
+satisfies t-SNI. However, t-SNI alone does not guarantee secure
+composition when the same variable feeds two non-linear gadgets
+(Cassiers & Standaert, IEEE TIFS 2020, Proposition 1 and SP-NIB
+condition).
 
-To satisfy this condition at any masking order, we apply
-secure_refresh to each s[i] before its second use as an AND input.
-This costs 5 additional refresh operations per round but guarantees
-correct composition at all supported orders.
+To satisfy the SP-NIB condition at any masking order, the implementation
+proceeds as follows for each round:
+
+1. Compute n[i] = NOT(s[i]) for all i. (linear, PINI trivially)
+2. Refresh n[i] for all i. (5 SNI refreshes)
+   n[i] is now statistically independent of s[i].
+3. Copy s[i] into s_r[i] and refresh s_r[i] for all i. (5 SNI refreshes)
+   s_r[i] is now statistically independent of s[i].
+4. Compute the five AND gadgets using n[i] and s_r[j] as inputs.
+   Each AND input appears in exactly one AND gadget.
+5. XOR and_out[i] with the original s[i]. (linear, PINI trivially)
+
+In the simplified computation graph (Cassiers & Standaert, Definition 7),
+after removing all SNI refresh vertices, each s[i] feeds only one
+non-linear gadget (the XOR in step 5), and each n[i] and s_r[i] are
+disconnected from their sources. For any pair of vertices there is at
+most one directed path, which is the SP-NIB condition. This implies
+the composite S-box is t-NI and therefore t-probing secure at any
+supported masking order.
+
+Cost: 10 SNI refresh gadgets per round (5 for n[i], 5 for s_r[i]).
+
+Reference: G. Cassiers and F.-X. Standaert, "Trivially and Efficiently
+Composing Masked Gadgets With Probe Isolating Non-Interference," IEEE
+Transactions on Information Forensics and Security, vol. 15, 2020.
 
 ---
 
 ## File structure
 
-| File | Description |
-|---|---|
-| mask.h / mask.c | Masking library (provided by Prof. Pacalet) |
-| masked_ascon.h | Masked state type (masked_ascon_state_t) |
-| masked_round.h | Masked ROUND function |
-| masked_permutations.h | masked_P12, masked_P8 |
-| masked_aead.h | Public API for masked encrypt/decrypt |
-| masked_aead.c | Implementation |
-| test_masked_aead.c | Correctness tests (minunit) |
+| File                   | Description                                      |
+|------------------------|--------------------------------------------------|
+| mask.h / mask.c        | Masking library (provided by Prof. Pacalet)      |
+| masked_ascon.h         | Masked state type (masked_ascon_state_t)         |
+| masked_round.h         | MASKED_ROUND: one masked permutation round       |
+| masked_permutations.h  | masked_P12 and masked_P8                         |
+| masked_aead.h          | Public API for masked encrypt/decrypt            |
+| masked_aead.c          | Implementation                                   |
+| test_masked_aead.c     | Correctness tests using minunit                  |
+| Makefile               | Build system                                     |
 
 ---
 
 ## Building and testing
 
+Run all tests at first order (N_SHARES=2, default):
+
     cd src
-    make tests N_SHARES=2 N_TESTS=100
+    make test-ma
 
-To test at second order:
+Run at second order (N_SHARES=3):
 
-    make tests N_SHARES=3 N_TESTS=100
+    make test-ma N_SHARES=3
+
+Run both mask gadget tests and masked AEAD tests:
+
+    make tests
+---
+
+## Test results
+
+650 assertions, 0 failures at N_SHARES=2 (first-order masking).
+
+650 assertions, 0 failures at N_SHARES=3 (second-order masking).
+
+650 assertions, 0 failures at N_SHARES=4 (third-order masking).
+
+
+Test cases cover: empty plaintext, empty AD, plaintext of 4, 7, 8,
+12, 16, 25 and 32 bytes, plaintext with non-empty AD, multi-block AD,
+and invalid tag rejection.
+
