@@ -1,5 +1,4 @@
 # PARAMETERS
-
 N_SHARES   := 2
 N_TESTS    := 10
 PRNG       := XOSHIRO
@@ -8,7 +7,6 @@ VERBOSE    := 0
 BUILD      := build
 
 # COMPILATION FLAGS
-
 CC         := gcc
 CFLAGS     := -O3 -Wall -Wextra -I. -DN_SHARES=$(N_SHARES) -DN_TESTS=$(N_TESTS) -DPRNG=$(PRNG) -DVERBOSE=$(VERBOSE)
 LDFLAGS    :=
@@ -18,8 +16,7 @@ DEPFLAGS  = -MT $@ -MMD -MP -MF $(BUILD)/$*.d
 COMPILE.c = $(CC) $(DEPFLAGS) $(CFLAGS) $(CPPFLAGS) -c
 
 # PHONY TARGETS
-
-.PHONY: test_mask help clean
+.PHONY: all tests test-m test-ma test_mask help clean
 .DEFAULT_GOAL := help
 
 define HELP_MESSAGE
@@ -27,7 +24,11 @@ usage: make [GOAL] [VAR=VAL ...]
 
 GOALS
     help       print this help message (default goal)
-    test_mask  build the test_mask executable and run the tests
+    all        build all test executables
+    tests      build and run all tests
+    test-m     build and run mask gadget tests
+    test-ma    build and run masked AEAD tests
+    test_mask  alias for test-m (compatibility)
     clean      delete all generated files
 
 VARIABLES (valid values): current value
@@ -44,17 +45,25 @@ export HELP_MESSAGE
 help:
 	@printf '%s' "$$HELP_MESSAGE"
 
+all: $(BUILD)/test_mask $(BUILD)/test_masked_aead
+
+tests: test-m test-ma
+
 test_mask: $(BUILD)/test_mask
 	$(BUILD)/test_mask $(SEEDS)
 
-# FILES
+test-m: $(BUILD)/test_mask
+	$(BUILD)/test_mask $(SEEDS)
 
+test-ma: $(BUILD)/test_masked_aead
+	$(BUILD)/test_masked_aead $(SEEDS)
+
+# FILES
 SRC     := $(wildcard *.c)
 OBJ     := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 DEP     := $(patsubst $(BUILD)/%.o,$(BUILD)/%.d,$(OBJ))
 
 # TARGETS
-
 $(OBJ): $(BUILD)/%.o: %.c $(BUILD)/%.d | $(BUILD)
 	$(COMPILE.c) -o $@ $<
 	@touch $@
@@ -67,6 +76,9 @@ $(DEP):
 include $(wildcard $(DEP))
 
 $(BUILD)/test_mask: $(BUILD)/mask.o $(BUILD)/test_mask.o
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
+
+$(BUILD)/test_masked_aead: $(BUILD)/mask.o $(BUILD)/aead.o $(BUILD)/masked_aead.o $(BUILD)/test_masked_aead.o
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
 
 clean:
