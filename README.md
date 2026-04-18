@@ -166,7 +166,8 @@ performs a masked ASCON-128A encryption using masked_crypto_aead_encrypt.
 Before each encryption the key is re-masked with fresh randomness so
 that every trace uses independent Boolean shares. The nonce is set equal
 to the plaintext, matching the existing convention for SCA trace
-acquisition.
+acquisition. Added also the command 'i' that works like the 'm' command, however
+performs jsut the init phase of ASCON like that we did in **devWeek2**.
 
 ### Randomness on the SAM4S
 
