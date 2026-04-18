@@ -159,9 +159,9 @@ int main(void)
     simpleserial_init();
 
     simpleserial_addcmd('k', 16, set_key);
-    simpleserial_addcmd('p', 16, encrypt);
+    simpleserial_addcmd('u', 16, encrypt);
     simpleserial_addcmd('m', 16, masked_encrypt);
-    simpleserial_addcmd('i', 16, masked_init);
+    simpleserial_addcmd('p', 16, masked_init);
 
     while (1)
         simpleserial_get();
