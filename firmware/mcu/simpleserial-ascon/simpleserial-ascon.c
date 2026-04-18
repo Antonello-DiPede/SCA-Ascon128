@@ -203,8 +203,10 @@ int main(void)
     simpleserial_addcmd('k', 16, set_key);
     simpleserial_addcmd('u', 16, encrypt);
     simpleserial_addcmd('m', 16, masked_encrypt);
-    //simpleserial_addcmd('p', 16, masked_init);
-    simpleserial_addcmd('p', 16, masked_init_round1);
+    simpleserial_addcmd('p', 16, masked_init);
+    /* Enable the below command, only when we need to acquire just the first round to sse if the CPA attack works on the masked 
+       implementation. Spoiler it does not work.*/
+    //simpleserial_addcmd('p', 16, masked_init_round1);
 
     while (1)
         simpleserial_get();
