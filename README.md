@@ -71,7 +71,7 @@ saved to tvla_traces/ groups 5-8.
 The first-order masking reduced leaking samples by 95% and the maximum
 t-statistic from 106.6 to 17.2.
 
-![TVLA comparison: unprotected vs masked](images/comparison_second_order.png)
+![TVLA comparison: unprotected vs masked](images/comparison_unprotected_vs_protected_first_order.png)
 
 ### Notebooks
 
