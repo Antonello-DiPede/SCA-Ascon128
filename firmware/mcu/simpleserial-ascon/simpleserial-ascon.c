@@ -7,6 +7,9 @@
 #include "prng_init.h"
 #include <stdint.h>
 #include <string.h>
+#include "masked_ascon.h"
+#include "masked_permutations.h"
+#include "constants.h"
 
 /*
  * SimpleSerial commands:
@@ -104,6 +107,46 @@ uint8_t masked_encrypt(uint8_t *pt, uint8_t len)
     return 0x00;
 }
 
+/* Command 'i' — masked init-only (P12 + key XOR back).
+ * Receives 16-byte nonce. Trigger captures only masked_P12
+ * plus the two key XORs — same window as unprotected 'p'.
+ * Key is re-masked with fresh randomness before each trace. */
+uint8_t masked_init(uint8_t *nonce, uint8_t len)
+{
+    (void)len;
+
+    /* Fresh masks before every trace */
+    uint64_t K0_raw = LOADBYTES(key, 8);
+    uint64_t K1_raw = LOADBYTES(key + 8, 8);
+    mask(K0_m, K0_raw);
+    mask(K1_m, K1_raw);
+
+    /* Load nonce (public) */
+    uint64_t N0 = LOADBYTES(nonce,     8);
+    uint64_t N1 = LOADBYTES(nonce + 8, 8);
+
+    /* Initialize masked state:
+     * public values → share 0 only, others = 0
+     * sensitive values → copy from masked key halves */
+    masked_ascon_state_t s;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[0][i] = 0;
+    s.x[0][0] = ASCON_128A_IV;
+    masked_uint64_t_copy(s.x[1], K0_m);
+    masked_uint64_t_copy(s.x[2], K1_m);
+    for (size_t i = 0; i < N_SHARES; i++) s.x[3][i] = 0;
+    s.x[3][0] = N0;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[4][i] = 0;
+    s.x[4][0] = N1;
+
+    trigger_high();
+    masked_P12(&s);
+    secure_xor_in_place(s.x[3], K0_m);
+    secure_xor_in_place(s.x[4], K1_m);
+    trigger_low();
+
+    return 0x00;
+}
+
 /* ------------------------------------------------------------------
  * main
  * ------------------------------------------------------------------ */
@@ -112,19 +155,13 @@ int main(void)
     platform_init();
     init_uart();
     trigger_setup();
-
-    /*
-     * Seed xoshiro256** from DWT cycle counter and SysTick.
-     * Must be called after platform_init() (which enables clocks)
-     * and before any masked operation.
-     */
     prng_init();
-
     simpleserial_init();
 
     simpleserial_addcmd('k', 16, set_key);
     simpleserial_addcmd('p', 16, encrypt);
     simpleserial_addcmd('m', 16, masked_encrypt);
+    simpleserial_addcmd('i', 16, masked_init);
 
     while (1)
         simpleserial_get();
