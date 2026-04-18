@@ -37,3 +37,45 @@ to CFLAGS. The firmware builds cleanly for PLATFORM=CWHUSKY with
 ### Build command
 
     make PLATFORM=CWHUSKY CRYPTO_TARGET=NONE all
+
+---
+
+## TVLA — Welch T-Test (First Order vs Second Order Masking)
+
+### Methodology
+
+The same TVLA methodology used in devWeek2 was applied to evaluate the
+masked implementation. Eight groups of 1000 traces each were acquired
+using the init-only firmware (command 'p'): groups 1-4 for the
+unprotected implementation and groups 5-8 for the masked implementation.
+Each group pair uses a fixed key (groups 1, 3, 5, 7) and a random key
+(groups 2, 4, 6, 8) with independent random nonces. A two-pass filter
+is applied to eliminate spurious spikes: for each sample position the
+t-value with the smallest absolute magnitude across the two independent
+passes is retained.
+
+### First-order masking (N_SHARES=2)
+
+The first TVLA run used N_SHARES=2, corresponding to first-order Boolean
+masking. Traces were acquired with command 'p' (masked init-only) and
+saved to tvla_traces/ groups 5-8.
+
+
+### Results
+
+| Implementation | Leaking samples | Max \|t\| |
+|---|---|---|
+| Unprotected | 1099 | 106.6 |
+| Masked N_SHARES=2 | 49 | 17.2 |
+
+The first-order masking reduced leaking samples by 95% and the maximum
+t-statistic from 106.6 to 17.2.
+
+![TVLA comparison: unprotected vs masked](images/comparison_second_order.png)
+
+### Notebooks
+
+| Notebook | Purpose |
+|---|---|
+| acquireSCA_masked.ipynb | Acquire groups 5-8 (masked) |
+| WelchT-test_masked.ipynb | TVLA analysis masked + comparison |
