@@ -890,6 +890,7 @@ distribution, making the correct and wrong hypothesis indistinguishable by
 correlation. t.x[1] does not suffer from this problem because K0 is known
 and breaks the symmetry — flipping K1[i] changes the intermediate only when
 N0[i] differs from the K0[i]-dependent mask, which varies across traces.
+t.x[3] does not contain any portion of K1.
 
 ---
 
@@ -899,6 +900,12 @@ The linear diffusion layer of ASCON computes:
 
 ```
 s->x[1][i] = t.x[1][i] ^ t.x[1][(i+61) % 64] ^ t.x[1][(i+39) % 64]
+```
+
+where `t.x[1]` is the S-box output:
+
+```
+t.x[1] = K0 ^ (~(K1 ^ KO) & N0)
 ```
 
 For a nibble (4 consecutive bits), the number of distinct K1 bits involved
@@ -977,8 +984,7 @@ Each bit of K1 is covered by 3 nibbles via the three rotation offsets
 [0, 61, 39], with the exception of bits at positions j where j % 4 == 0,
 which receive only 2 votes due to the structural collision described above.
 For bits with 3 votes, the majority determines the recovered value. For
-bits with 2 votes, ties are broken by the higher accumulated peak |r|
-across the two covering nibbles.
+bits with 2 votes, the hypothesis with higher accumulated peak |r| is selected.
 
 ---
 
@@ -1050,6 +1056,6 @@ were sufficient for full 128-bit key recovery. Below this threshold,
 the attack fails on the weakest nibble (4–7 of K0), which produces an
 insufficient correlation peak for certain key values, causing the
 majority vote to return an incorrect bit. Acquisition of 21,500 traces
-takes under 5 minutes on the ChipWhisperer Husky at the sampling rate
+takes under 9 minutes on the ChipWhisperer Husky at the sampling rate
 used, confirming that the attack is practical with a minimal physical
 access budget.
