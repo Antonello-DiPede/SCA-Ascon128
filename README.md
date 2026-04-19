@@ -43,6 +43,8 @@ or transmitted in unmasked form. Masking and unmasking must therefore
 be performed by the protected server, not by the masked implementation
 running on the exposed device.
 
+**Question: when the IOT device receives the ciphertext, decrypt it, should the IOT device send the plaintext in a masked form  or not ?**
+
 ---
 
 ## Masking library
