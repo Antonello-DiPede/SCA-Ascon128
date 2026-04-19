@@ -77,5 +77,5 @@ t-statistic from 106.6 to 17.2.
 
 | Notebook | Purpose |
 |---|---|
-| acquireSCA_masked.ipynb | Acquire groups 5-8 (masked) |
-| WelchT-test_masked.ipynb | TVLA analysis masked + comparison |
+| WelchTestMasked/acquireSCA_masked.ipynb | Acquire groups 5-8 (masked) |
+| WelchTestMasked/WelchT-test_masked.ipynb | TVLA analysis masked + comparison |
