@@ -79,3 +79,48 @@ t-statistic from 106.6 to 17.2.
 |---|---|
 | WelchTestMasked/acquireSCA_masked.ipynb | Acquire groups 5-8 (masked) |
 | WelchTestMasked/WelchT-test_masked.ipynb | TVLA analysis masked + comparison |
+
+## Memory footprint overhead (N_SHARES=2)
+
+The memory footprint was measured from the linker output of
+`make PLATFORM=CWHUSKY CRYPTO_TARGET=NONE all` for both firmwares.
+Both implement the same functionality: init-only phase (P12 or
+masked_P12 + key XOR back) triggered by command 'p'.
+
+| Metric         | Unmasked | Masked (N_SHARES=2) | Overhead        |
+|----------------|----------|---------------------|-----------------|
+| ROM used       | 7840 B   | 8560 B              | +720 B (+9.2%)  |
+| RAM used       | 4744 B   | 4744 B              | 0 B    (0%)     |
+| Flash occupancy| 5.98%    | 6.53%               | +0.55%          |
+
+The ROM overhead of 720 bytes (+9.2%) covers the masking library
+(secure gadgets and xoshiro256** PRNG), the PRNG seeding module, and
+the masked permutation code. The RAM overhead is zero: the masked
+state (masked_ascon_state_t) is allocated on the stack inside
+MASKED_ROUND and freed at each function return.
+
+---
+
+## Performance overhead (N_SHARES=2)
+
+Measured on SAM4S ARM Cortex-M4 @ 120 MHz using the DWT cycle counter
+(CYCCNT). 100 measurements taken, standard deviation = 0 cycles
+(fully deterministic execution, no interrupt interference).
+
+| Metric          | Unmasked P12 | Masked P12 (N_SHARES=2) | Overhead        |
+|-----------------|-------------|------------------------|-----------------|
+| Cycles (median) | 2569        | 56516                  | +53947 (+2100%) |
+| Time @ 120 MHz  | 21.4 µs     | 471.0 µs               | +449.6 µs       |
+| Slowdown        | 1x          | 22x                    |                 |
+
+The 22x slowdown is the cost of the masking countermeasure. Each
+unmasked operation is replaced by a secure gadget that requires
+additional arithmetic and fresh randomness from the xoshiro256** PRNG.
+The overhead grows with N_SHARES since more random values and more
+cross-term computations are needed per gadget invocation.
+
+At 471 µs per masked P12, the masked implementation is suitable for
+low-rate IoT applications. High-throughput use cases would require
+hardware acceleration or a more efficient PRNG.
+
+![Performance overhead](images/performance_overhead.png)

@@ -10,6 +10,13 @@
 #include "masked_ascon.h"
 #include "masked_permutations.h"
 #include "constants.h"
+#include "ascon.h"
+#include "permutations.h"
+#include "constants.h"
+
+#define COREDEBUG_DEMCR (*((volatile uint32_t *)0xE000EDFC))
+#define DWT_CTRL        (*((volatile uint32_t *)0xE0001000))
+#define DWT_CYCCNT      (*((volatile uint32_t *)0xE0001004))
 
 /*
  * SimpleSerial commands:
@@ -39,6 +46,70 @@ uint8_t set_key(uint8_t *k, uint8_t len)
 {
     (void)len;
     memcpy(key, k, 16);
+    return 0x00;
+}
+
+uint8_t measure_unmasked(uint8_t *nonce_in, uint8_t len)
+{
+    (void)len;
+    const uint64_t K0 = LOADBYTES(key, 8);
+    const uint64_t K1 = LOADBYTES(key + 8, 8);
+    const uint64_t N0 = LOADBYTES(nonce_in, 8);
+    const uint64_t N1 = LOADBYTES(nonce_in + 8, 8);
+
+    ascon_state_t s;
+    s.x[0] = ASCON_128A_IV;
+    s.x[1] = K0; s.x[2] = K1;
+    s.x[3] = N0; s.x[4] = N1;
+
+    DWT_CYCCNT = 0;
+    uint32_t start = DWT_CYCCNT;
+    P12(&s);
+    uint32_t stop = DWT_CYCCNT;
+
+    uint32_t cycles = stop - start;
+    uint8_t out[4];
+    out[0] = (cycles >> 24) & 0xFF;
+    out[1] = (cycles >> 16) & 0xFF;
+    out[2] = (cycles >>  8) & 0xFF;
+    out[3] = (cycles      ) & 0xFF;
+    simpleserial_put('r', 4, out);
+    return 0x00;
+}
+
+uint8_t measure_masked(uint8_t *nonce_in, uint8_t len)
+{
+    (void)len;
+    uint64_t K0_raw = LOADBYTES(key, 8);
+    uint64_t K1_raw = LOADBYTES(key + 8, 8);
+    mask(K0_m, K0_raw);
+    mask(K1_m, K1_raw);
+
+    const uint64_t N0 = LOADBYTES(nonce_in, 8);
+    const uint64_t N1 = LOADBYTES(nonce_in + 8, 8);
+
+    masked_ascon_state_t s;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[0][i] = 0;
+    s.x[0][0] = ASCON_128A_IV;
+    masked_uint64_t_copy(s.x[1], K0_m);
+    masked_uint64_t_copy(s.x[2], K1_m);
+    for (size_t i = 0; i < N_SHARES; i++) s.x[3][i] = 0;
+    s.x[3][0] = N0;
+    for (size_t i = 0; i < N_SHARES; i++) s.x[4][i] = 0;
+    s.x[4][0] = N1;
+
+    DWT_CYCCNT = 0;
+    uint32_t start = DWT_CYCCNT;
+    masked_P12(&s);
+    uint32_t stop = DWT_CYCCNT;
+
+    uint32_t cycles = stop - start;
+    uint8_t out[4];
+    out[0] = (cycles >> 24) & 0xFF;
+    out[1] = (cycles >> 16) & 0xFF;
+    out[2] = (cycles >>  8) & 0xFF;
+    out[3] = (cycles      ) & 0xFF;
+    simpleserial_put('r', 4, out);
     return 0x00;
 }
 
@@ -198,12 +269,18 @@ int main(void)
     init_uart();
     trigger_setup();
     prng_init();
+
+    COREDEBUG_DEMCR |= (1UL << 24);
+    DWT_CTRL        |= (1UL << 0);
+
     simpleserial_init();
 
     simpleserial_addcmd('k', 16, set_key);
     simpleserial_addcmd('u', 16, encrypt);
     simpleserial_addcmd('m', 16, masked_encrypt);
     simpleserial_addcmd('p', 16, masked_init);
+    simpleserial_addcmd('t', 16, measure_unmasked);
+    simpleserial_addcmd('s', 16, measure_masked);
     /* Enable the below command, only when we need to acquire just the first round to sse if the CPA attack works on the masked 
        implementation. Spoiler it does not work.*/
     //simpleserial_addcmd('p', 16, masked_init_round1);

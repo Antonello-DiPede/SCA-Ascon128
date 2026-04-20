@@ -30,7 +30,7 @@
 
 # Target file name (without extension).
 # This is the name of the compiled .hex file.
-TARGET = simpleserial-ascon-masked
+TARGET = simpleserial-ascon-analysis
 
 # List C source files here.
 # Header files (.h) are automatically pulled in.
