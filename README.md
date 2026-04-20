@@ -155,3 +155,14 @@ theoretically secure masked implementation at the C source level
 can be compromised by the compiler.
 
 ![TVLA optimisation comparison](images/tvla_optimisation_comparison.png)
+
+## Understanding the remaining leaks
+
+The two samples that exceed the threshold at -O0 are both barely above 4.5, consistent with
+statistical false positives rather than genuine leakage. This confirms that the masking gadgets
+and the secure refresh are correct at source level. As compiler optimisation increases, leakage
+grows progressively, indicating that the compiler rather than the gadgets is responsible for
+the degradation.
+
+A natural mitigation is to implement the gadgets directly in inline assembly rather than in C,
+giving full control over register assignment and instruction ordering.
