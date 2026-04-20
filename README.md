@@ -121,6 +121,10 @@ cross-term computations are needed per gadget invocation.
 
 ![Performance overhead](images/performance_overhead.png)
 
+| Notebook | Purpose |
+|---|---|
+| MaskAnalysis/measure_performance.ipynb | Measure performances using the  firmware simple **simpleserial-ascon-analysis-CWHUSKY.hex**|
+
 ---
 
 ## Effect of compiler optimisation on masking effectiveness (N_SHARES=2)
@@ -155,6 +159,12 @@ theoretically secure masked implementation at the C source level
 can be compromised by the compiler.
 
 ![TVLA optimisation comparison](images/tvla_optimisation_comparison.png)
+
+| Notebook | Purpose |
+|---|---|
+| WelchTestMasked/acquireSCA_masked.ipynb | Acquire groups 5-8 for each optimization level |
+| WelchTestMasked/WelchT-test_masked.ipynb | TVLA analysis |
+
 
 ## Understanding the remaining leaks
 
@@ -215,3 +225,7 @@ fluctuations rather than genuine leakage. The 46 samples that exceeded
 the first-order threshold at N_SHARES=3, -O0 are confirmed as
 statistical false positives. The implementation is second-order secure
 with 1000 traces per group across the full 12000-sample window.
+
+| Notebook | Purpose |
+|---|---|
+| WelchTestMasked/SecondOrderAnalysis/WelchT-Test_Second_Order.ipynb | TVLA analysis Second Order |
