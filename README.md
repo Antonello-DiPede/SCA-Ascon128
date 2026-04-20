@@ -119,10 +119,6 @@ additional arithmetic and fresh randomness from the xoshiro256** PRNG.
 The overhead grows with N_SHARES since more random values and more
 cross-term computations are needed per gadget invocation.
 
-At 471 µs per masked P12, the masked implementation is suitable for
-low-rate IoT applications. High-throughput use cases would require
-hardware acceleration or a more efficient PRNG.
-
 ![Performance overhead](images/performance_overhead.png)
 
 ---
@@ -131,8 +127,7 @@ hardware acceleration or a more efficient PRNG.
 
 The masked firmware was compiled at three optimisation levels and
 evaluated with the same TVLA methodology (1000 traces per group,
-two-pass Welch T-test). The unprotected baseline (groups 1-4) is
-identical across all tests.
+two-pass Welch T-test).
 
 | Optimisation | Leaking samples | Max \|t\| | Notes |
 |---|---|---|---|
