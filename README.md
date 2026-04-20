@@ -69,7 +69,7 @@ saved to tvla_traces/ groups 5-8.
 | Masked N_SHARES=2 | 49 | 17.2 |
 
 The first-order masking reduced leaking samples by 95.54% and the maximum
-t-statistic from 106.6 to 17.2.
+t-statistic from 106.6 to 17.2. In this comparison the firmware was compiled with -02 optimization.
 
 ![TVLA comparison: unprotected vs masked](images/comparison_unprotected_vs_protected_first_order.png)
 
