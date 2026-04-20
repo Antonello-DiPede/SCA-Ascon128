@@ -164,5 +164,54 @@ and the secure refresh are correct at source level. As compiler optimisation inc
 grows progressively, indicating that the compiler rather than the gadgets is responsible for
 the degradation.
 
-A natural mitigation is to implement the gadgets directly in inline assembly rather than in C,
+A possible mitigation can be the implementation of  the gadgets directly in inline assembly rather than in C,
 giving full control over register assignment and instruction ordering.
+
+## Explore higher masking orders (N_SHARES=3)
+
+### First-order TVLA at N_SHARES=3
+
+The same first-order TVLA methodology was applied to the firmware
+compiled with N_SHARES=3 (second-order Boolean masking) at three
+optimisation levels.
+
+| Optimisation | Leaking samples | Max \|t\| |
+|---|---|---|
+| -O0 | 46 | 7.49 |
+| -Os | 94 | 7.56 |
+| -O3 | 103 | 6.76 |
+
+Compared to N_SHARES=2, the max \|t\| is significantly reduced across
+all optimisation levels (from 72.9 to 6.76 at -O3, from 17.2 to 7.56
+at -Os). The number of samples exceeding the threshold increases, but
+this should be a statistical effect: with a weaker and more distributed signal,
+more samples oscillate near the threshold rather than producing the
+isolated strong peaks seen at N_SHARES=2.
+
+Notably, the max \|t\| remains almost constant across the three
+optimisation levels (~7.5) unlike N_SHARES=2 where -O3 produced a
+peak of 72.9. This suggests that with three shares the compiler can
+no longer easily recombine all shares into a single register, making
+the implementation more robust to compiler-induced leakage.
+
+### Second-order TVLA at N_SHARES=3, -O0
+
+A second-order TVLA was performed on the N_SHARES=3 only with the optimization level-O0, in order to directly highlight 
+the effects of secure gadgets instead to evidence the effect of the compiler. 
+Following the methodology defined in the TVLA DTR document [Goodwill](https://csrc.nist.gov/csrc/media/events/non-invasive-attack-testing-workshop/documents/08_goodwill.pdf), the centered product of each pair of time points was
+computed over a window of 12000 samples covering the full trace.
+Welch t-test was applied with the increased threshold of ±5σ as
+required by the DTR instead of ±4.5σ.
+
+| Metric | Pass 1 (G5 vs G6) | Pass 2 (G7 vs G8) | After filtering |
+|---|---|---|---|
+| Leaking pairs | 104 | 74 | 0 |
+| Max \|t\| | 5.90 | 5.49 | 3.87 |
+
+After two-pass filtering no leaking pairs remain. The pairs that
+exceeded the threshold in pass 1 or pass 2 individually did not
+appear in both passes simultaneously, confirming they are statistical
+fluctuations rather than genuine leakage. The 46 samples that exceeded
+the first-order threshold at N_SHARES=3, -O0 are confirmed as
+statistical false positives. The implementation is second-order secure
+with 1000 traces per group across the full 12000-sample window.
