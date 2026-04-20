@@ -124,3 +124,39 @@ low-rate IoT applications. High-throughput use cases would require
 hardware acceleration or a more efficient PRNG.
 
 ![Performance overhead](images/performance_overhead.png)
+
+---
+
+## Effect of compiler optimisation on masking effectiveness (N_SHARES=2)
+
+The masked firmware was compiled at three optimisation levels and
+evaluated with the same TVLA methodology (1000 traces per group,
+two-pass Welch T-test). The unprotected baseline (groups 1-4) is
+identical across all tests.
+
+| Optimisation | Leaking samples | Max \|t\| | Notes |
+|---|---|---|---|
+| -O0 | 2 | 5.1 | No optimisation |
+| -Os | 49 | 17.2 | Default CW (optimise for size) |
+| -O3 | 54 | 72.9 | Maximum optimisation |
+
+The results demonstrate that compiler optimisation has a significant
+impact on the effectiveness of the masking countermeasure.
+
+With -O0 the compiled code is a direct translation of the C source.
+Each gadget operation remains separate and no shares are ever
+recombined. The masking is almost fully effective: only 2 samples
+exceed the threshold, both barely above 4.5.
+
+With -Os and -O3 the compiler reorders instructions, performs
+aggressive inlining of gadget functions, and may place shares of
+different sensitive variables in the same register sequentially.
+This creates Hamming Distance transitions that leak key-dependent
+information at the microarchitectural level, independently of the
+probing-model security of the gadgets themselves.
+
+This result confirms the warning given by Prof. Pacalet: a
+theoretically secure masked implementation at the C source level
+can be compromised by the compiler.
+
+![TVLA optimisation comparison](images/tvla_optimisation_comparison.png)
