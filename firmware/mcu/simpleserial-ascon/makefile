@@ -35,7 +35,7 @@ TARGET = simpleserial-ascon-optim-level
 # List C source files here.
 # Header files (.h) are automatically pulled in.
 SRC += simpleserial-ascon-optim-level.c aead.c mask.c masked_aead.c prng_init.c
-CFLAGS += -DN_SHARES=3 -DPRNG=XOSHIRO -DVERBOSE=0
+CFLAGS += -DN_SHARES=2 -DPRNG=XOSHIRO -DVERBOSE=0
 
 # -----------------------------------------------------------------------------
 
