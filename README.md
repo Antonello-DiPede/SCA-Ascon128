@@ -283,6 +283,10 @@ significantly higher trace counts.
 **Higher trace count validation.** Acquiring significantly more traces (50k or more)
 and repeating the TVLA analysis would provide stronger statistical evidence and
 allow detection of weak residual leakage sources not visible at 1000 traces.
+If the results at higher trace counts reveal persistent leakage, a natural next
+step would be to extend the assembly rewrite to other gadgets such as
+`secure_refresh` and `secure_xor`, following the same methodology applied here
+to `secure_and`.
 
 **Higher-order masking.** Extending the analysis and the assembly fix to `N_SHARES > 2`
 and evaluating the resulting implementation against second- and higher-order TVLA
