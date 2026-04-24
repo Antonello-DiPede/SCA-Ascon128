@@ -25,6 +25,7 @@ default-data-dir/
 *.d
 *.lst
 *.cwp
+*.lss
 !tests/*
 !tests/*.npy
 !*/
