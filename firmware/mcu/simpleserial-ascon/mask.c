@@ -212,10 +212,14 @@ void secure_xor_in_place(masked_uint64_t a, const masked_uint64_t b)
 
 #if defined(__ARM_ARCH_7EM__) && (N_SHARES == 2)
 
+/* naked: prevent the compiler from adding any prologue/epilogue around the asm block.
+   We write push/pop manually to control every single register transition. */
 __attribute__((naked))
 void secure_and(masked_uint64_t c, const masked_uint64_t a, const masked_uint64_t b)
 {
     __asm__ (
+    /* .syntax unified: use modern UAL dialect so Thumb-2 instructions
+   (ldrd, strd, and.w, eor.w, movw, movt) are correctly assembled. */
     ".syntax unified                    \n\t"
 
     /* Prologue: save callee-saved regs.
@@ -226,8 +230,7 @@ void secure_and(masked_uint64_t c, const masked_uint64_t a, const masked_uint64_
     "mov     r6, r2                     \n\t"  /* r6 = b_ptr            */
 
     /* ----------------------------------------------------------------- */
-    /* Get randomness FIRST — no share data in any register yet.         */
-    /* bl clobbers r0-r3, r12, lr; r4-r11 are preserved by AAPCS.       */
+    /* Get randomness FIRST — no share data in any register yet.         */   
     /* ----------------------------------------------------------------- */
     "bl      xoshiro256ss_next          \n\t"  /* r0=r_lo, r1=r_hi      */
     "mov     r8, r0                     \n\t"  /* r8 = r_lo             */
