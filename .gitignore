@@ -94,3 +94,5 @@ MaskAnalysis/SecondOrderAnalysis/t_filtered_n3_O0.npy
 MaskAnalysis/SecondOrderAnalysis/tvla_traces_n3_00/
 MaskAnalysis/SecondOrderAnalysis/tvla_traces_n3_03/
 MaskAnalysis/SecondOrderAnalysis/tvla_traces_n3_0s/
+AssemblyProtection/tvla_traces**
+AssemblyProtection/.ipynb_checkpoints/
