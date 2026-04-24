@@ -90,3 +90,10 @@ software/chipwhisperer/logs/*
 !**/ChipWhisperer-CW305.bin
 !**/ChipWhisperer-Husky.bin
 *Zone.Identifier
+# Mask analysis traces
+MaskAnalysis/**/*.npz
+MaskAnalysis/**/*.npy
+AssemblyProtection/**/*.npz
+
+# Firmware build directory
+firmware/mcu/simpleserial-ascon/objdir-CWHUSKY/
