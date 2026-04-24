@@ -210,36 +210,6 @@ void secure_xor_in_place(masked_uint64_t a, const masked_uint64_t b)
 #endif
 }
 
-/*
- * secure_and — ISW AND gadget for N_SHARES = 2, ARM Cortex-M4 (Thumb-2).
- *
- * Root cause of the first-order TVLA leak (samples ~36000-39500):
- *   In the C version compiled with -O3, the instruction
- *     LDRD r3, r4, [r1, #8]          ; load a[1]_lo, a[1]_hi
- *   immediately follows
- *     STR  r3, [r0, #4]              ; store c[0]_hi = a[0]_hi & b[0]_hi
- *   The register transition leaks HD(a[0]_hi & b[0]_hi, a[1]_lo),
- *   which is key-dependent (E[HD|K=0]=0.25, E[HD|K=1]=0.75).
- *
- * Fix: explicit MOVS Rx, #0 between share-0 and share-1 computations.
- *   The transition becomes HD(share0_value, 0) = HW(share0_value),
- *   which is independent of share-1 and uniform over the key.
- *
- * Randomness is fetched by calling xoshiro256ss_next() (marked noinline)
- * BEFORE any share data enters registers, so no share is in the register
- * file when the PRNG runs.
- *
- * Register map (callee-saved frame, untouched by bl):
- *   r4 = c_ptr   r5 = a_ptr   r6 = b_ptr
- *   r8 = r_lo    r9 = r_hi    (randomness)
- *   r0-r3 = work registers, explicitly zeroed between share-0 and share-1
- *
- * Memory layout (N_SHARES=2, uint64_t each share = 2x uint32_t):
- *   a[0]: [r5+0]=lo  [r5+4]=hi
- *   a[1]: [r5+8]=lo  [r5+12]=hi
- *   (same for b at r6, c at r4)
- */
-
 #if defined(__ARM_ARCH_7EM__) && (N_SHARES == 2)
 
 __attribute__((naked))

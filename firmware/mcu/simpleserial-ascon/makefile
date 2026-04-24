@@ -30,12 +30,12 @@
 
 # Target file name (without extension).
 # This is the name of the compiled .hex file.
-TARGET = simpleserial-ascon-optim-level
+TARGET = simpleserial-ascon-Assembly-Protection
 
 # List C source files here.
 # Header files (.h) are automatically pulled in.
-SRC += simpleserial-ascon-optim-level.c aead.c mask.c masked_aead.c prng_init.c
-CFLAGS += -DN_SHARES=3 -DPRNG=XOSHIRO -DVERBOSE=0
+SRC += simpleserial-ascon-Assembly-Protection.c aead.c mask.c masked_aead.c prng_init.c
+CFLAGS += -DN_SHARES=2 -DPRNG=XOSHIRO -DVERBOSE=0
 
 # -----------------------------------------------------------------------------
 
