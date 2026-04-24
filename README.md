@@ -1,5 +1,33 @@
 # Masked ASCON-128A — Branch devCountermeasuresAntonello
 
+## Configuration & Repo Structure
+
+```bash
+git clone git@gitlab.eurecom.fr:renaud.pacalet/sca-ascon.git
+cd sca-ascon
+git switch MaskedASCON_PC
+```
+
+```
+src/
+├── mask.c / mask.h               # Boolean masking library (provided by Prof. Pacalet)
+├── masked_ascon.h                # Masked state type (masked_ascon_state_t)
+├── masked_round.h                # MASKED_ROUND: one masked permutation round
+├── masked_permutations.h         # masked_P12 and masked_P8
+├── masked_aead.h / masked_aead.c # Public API and implementation
+├── test_mask.c                   # Unit tests for masking gadgets
+├── test_masked_aead.c            # Correctness tests using minunit
+├── Makefile                      # Build system
+├── aead.c                        # Reference unmasked ASCON-128A (upstream)
+├── api.h                         # CRYPTO_* defines (upstream)
+├── ascon.h / constants.h         # State type and round constants (upstream)
+├── permutations.h / round.h      # Unmasked permutation (upstream)
+├── word.h                        # LOADBYTES/STOREBYTES macros (upstream)
+├── minunit/                      # Lightweight C unit test framework
+└── Doxyfile                      # Doxygen configuration
+```
+
+
 ## Objective
 
 This branch implements a Boolean masked version of ASCON-128A as a
@@ -108,22 +136,6 @@ Reference: G. Cassiers and F.-X. Standaert, "Trivially and Efficiently
 Composing Masked Gadgets With Probe Isolating Non-Interference," IEEE
 Transactions on Information Forensics and Security, vol. 15, 2020.
 
----
-
-## File structure
-
-| File                   | Description                                      |
-|------------------------|--------------------------------------------------|
-| mask.h / mask.c        | Masking library (provided by Prof. Pacalet)      |
-| masked_ascon.h         | Masked state type (masked_ascon_state_t)         |
-| masked_round.h         | MASKED_ROUND: one masked permutation round       |
-| masked_permutations.h  | masked_P12 and masked_P8                         |
-| masked_aead.h          | Public API for masked encrypt/decrypt            |
-| masked_aead.c          | Implementation                                   |
-| test_masked_aead.c     | Correctness tests using minunit                  |
-| Makefile               | Build system                                     |
-
----
 
 ## Building and testing
 
