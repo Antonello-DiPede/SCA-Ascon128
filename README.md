@@ -20,8 +20,48 @@ Mount a Side-Channel Attack (SCA) based on power consumption against a software 
   ```bash
   git clone git@gitlab.eurecom.fr:renaud.pacalet/sca-ascon.git
   cd sca-ascon
-  git switch -c dev2
+  git switch -c SCA-Ascon-Attack
   ```
+
+## Repository Structure
+
+Only project-relevant files are annotated. ChipWhisperer framework files
+(`firmware/`, `software/`, `jupyter/`, `openadc/`) are part of the upstream
+repository and are not described here.
+
+```
+.
+├── README.md
+├── doc/
+│   └── NIST.SP.800-232-ASCON.pdf         # ASCON specification (NIST)
+├── firmware/mcu/simpleserial-ascon/
+│   ├── simpleserial-ascon.c              # Full ASCON-128 firmware (encrypt command)
+│   ├── simpleserial-ascon-round1-only.c  # Init-only firmware for CPA attack
+│   ├── simpleserial-ascon-round1-w-linear-diff.c  # With linear diffusion output
+│   ├── simpleserial-ascon-sweep1.c       # Round-level sweep firmware
+│   ├── simpleserial-ascon-sweep2.c       # Sub-round sweep firmware
+│   ├── test_vectors.c                    # KAT verification against NIST vectors
+│   └── makefile
+├── Week1/
+│   └── acquire.ipynb                     # First trace acquisition (100 traces)
+├── Week2/
+│   ├── acquireSCA.ipynb                  # TVLA trace acquisition (8 groups × 1000)
+│   └── WelchT-test.ipynb                 # Two-pass Welch T-test and leak analysis
+├── Week3/
+│   ├── sweep.ipynb                       # Round-level sweep TVLA
+│   ├── sweep2.ipynb                      # Sub-round sweep TVLA
+│   ├── cpa.ipynb                         # First CPA attempt
+│   └── cpav2.ipynb                       # Improved CPA attack
+├── Week4/
+│   ├── acquire_traces.ipynb              # CPA trace acquisition
+│   └── cpa_k0.ipynb                      # CPA on K0 with automatic synchronizer
+└── Week5/
+    ├── acquire_traces.ipynb              # CPA trace acquisition (linear diffusion)
+    ├── cpa_k0_ld.ipynb                   # Nibble attack on s->x[4] after linear diffusion — recovers K0
+    ├── cpa_k1_ld.ipynb                   # Nibble attack on s->x[1] after linear diffusion — recovers K1
+    └── cpa_blind_attack.ipynb            # Full blind 128-bit key recovery (no key knowledge)
+```
+
 
 #### ChipWhisperer Installation
 - Followed the official Linux installation guide:
@@ -149,7 +189,7 @@ Acquisition loop uses `cw.capture_trace()` which handles arm → send key → se
  
 ### Test Vector Verification
  
-Before starting any attack, we verified that the ASCON-128a implementation produces correct output by testing it against the official KAT (Known Answer Test) vectors from `LWC_AEAD_KAT_128_128.txt`.
+Before starting any attack, we verified that the ASCON-128a implementation produces correct output by testing it against the official KAT (Known Answer Test) vectors from `LWC_AEAD_KAT_128_128.txt`. Available [here](https://github.com/ascon/ascon-c/blob/main/crypto_aead/asconaead128/LWC_AEAD_KAT_128_128.txt).
  
 We wrote `test_vectors.c`, a standalone C program that compiles and runs directly on the host machine (no hardware needed). It calls `crypto_aead_encrypt()` with known inputs and compares the output against expected ciphertext + tag values.
  
@@ -403,7 +443,7 @@ After recompiling, we analysed the new `.lss`. The compiler inlined `ROUND` enti
 
 | Register | Content | Known? |
 |----------|---------|--------|
-| r8 | K0_hi — bits ifnsico32–63 of K0 | No |
+| r8 | K0_hi — bits 32–63 of K0 | No |
 | r9 | K0_lo — bits 0–31 of K0 | No |
 | r4 | K1_lo — bits 0–31 of K1 | No |
 | r5 | K1_hi — bits 32–63 of K1 | No |
@@ -466,6 +506,10 @@ HD_target2(trace i) = HD( ~(IV_lo ^ N1_lo[i]),  ~(IV_lo ^ N1_lo[i]) & K0_lo_hyp 
 For each hypothesis on 8 bits of the key (256 hypotheses), we compute the Pearson correlation coefficient between this HD vector and the power traces at every sample point. The hypothesis that produces the highest spike at the expected sample position corresponds to the correct 8 bits of the key. Repeating this for all 4 bytes of K0_lo, all 4 bytes of K0_hi, and then K1, recovers the full 128-bit secret key.
 
 Unfourtunately, the destination register is also the source register that stores the variable part. Let us cut down to one bit only instead of a nibble, and denote N the nonce bit and K the hypothesis on the key bit. If K=1, then for any nonce bit N, the Hamming distance between the before and after states of register r1 (for instruction at address 0x400216) is: N^(N&K) = N^N = 0. The Pearson Correlation Coefficient (PCC) is undefined. So for this reason HD is not applicable, we have also tried HW but the final results are inconsistent.
+
+| Notebook | Description |
+|---|---|
+| `Week3/cpa.ipynb` | CPA attempt using HD model on AND instruction target — fails due to undefined PCC when key bit = 1 |
 
 ### New CPA Strategy: Attack on S-box Intermediate Variable
 
@@ -591,6 +635,9 @@ key-dependent signal. This nonce-only term should be producing a spurious
 correlation stronger than the actual key-dependent leakage, effectively
 masking the correct key byte.
 
+| Notebook | Description |
+|---|---|
+| `Week3/cpav2.ipynb` | CPA using HW model on S-box intermediate t.x[4] — partially works (2/8 bytes), dominated by nonce spike |
 ---
 ## Week 4
 
@@ -699,6 +746,9 @@ modifying the firmware to output `s->x[2]`, `s->x[3]` and `s->x[4]` after
 the ROUND call, forcing the compiler to preserve the full linear diffusion
 layer in the assembly.
 
+| Notebook | Description |
+|---|---|
+| `Week4/cpa_k0.ipynb` | CPA with automatic synchronizer — 4/8 bytes recovered, fails on single-bit HW discrimination limit |
 
 ## Week 5
 
@@ -877,6 +927,9 @@ traces required by the previous byte-level attack which recovered only 4/8
 bytes. The attack was also verified on a randomly generated key with the
 same result.
 
+| Notebook | Description |
+|---|---|
+| `Week5/cpa_k0_ld.ipynb` | This notebook implements the CPA Attack described above.|
 ---
 
 ### Nibble Attack on s->x[1] after the Linear Diffusion Layer
@@ -1024,13 +1077,27 @@ byte 5: recovered=0x03  true=0x03  OK
 byte 6: recovered=0x27  true=0x27  OK
 byte 7: recovered=0x78  true=0x78  OK
 
-K1 recovered : 6dcd5b54aa032778
+K1 recovered : 8899AABBCCDDEEFF
 Total bits correct: 64/64
 ```
 
 **Full K1 (64/64 bits) recovered with 30,000 traces.** Combined with the K0
 result, the complete 128-bit secret key is recovered from 30,000 traces per
 stage, with no key knowledge used at any point in the derivation.
+
+| Notebook | Description |
+|---|---|
+| `Week5/cpa_k1_ld.ipynb` | This notebook implements the CPA Attack described above.|
+
+#### Keys Used
+
+| Label | Value |
+|---|---|
+| Development key | `00112233445566778899AABBCCDDEEFF` |
+| Random key 1 | `0926A8614424DB0C6DCD5B54AA032778` |
+| Random key 2 | `6DCD5B54AA0327780926A8614424DB0C` |
+
+
 
 #### Blind Validation
 
