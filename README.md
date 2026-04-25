@@ -1,4 +1,4 @@
-# Masked ASCON-128A — Branch maskHW
+# Masked ASCON-128A — MaskedASCON_ChipWhisperer_HUSKY
 
 ## Firmware porting (SAM4S / CW-Husky)
 
@@ -13,7 +13,7 @@ Before each encryption the key is re-masked with fresh randomness so
 that every trace uses independent Boolean shares. The nonce is set equal
 to the plaintext, matching the existing convention for SCA trace
 acquisition. The default 'p' command works like the 'm' command, however
-performs jsut the init phase of ASCON like that we did in **devWeek2**.
+performs just the init phase of ASCON like that we did in **SCA-Ascon-Attack/Week2**.
 
 ### Randomness on the SAM4S
 
@@ -40,7 +40,7 @@ to CFLAGS. The firmware builds cleanly for PLATFORM=CWHUSKY with
 
 ---
 
-## TVLA — Welch T-Test (First Order vs Second Order Masking)
+## TVLA — Welch T-Test (Masked vs Unmasked)
 
 ### Methodology
 
@@ -58,7 +58,7 @@ passes is retained.
 
 The first TVLA run used N_SHARES=2, corresponding to first-order Boolean
 masking. Traces were acquired with command 'p' (masked init-only) and
-saved to tvla_traces/ groups 5-8.
+saved to WelchTestMasked/tvla_traces/groups 5-8.
 
 
 ### Results
@@ -69,7 +69,7 @@ saved to tvla_traces/ groups 5-8.
 | Masked N_SHARES=2 | 49 | 17.2 |
 
 The first-order masking reduced leaking samples by 95.54% and the maximum
-t-statistic from 106.6 to 17.2. In this comparison the firmware was compiled with -02 optimization.
+t-statistic from 106.6 to 17.2. In this comparison the firmware was compiled with -Os optimization.
 
 ![TVLA comparison: unprotected vs masked](images/comparison_unprotected_vs_protected_first_order.png)
 
@@ -123,7 +123,7 @@ cross-term computations are needed per gadget invocation.
 
 | Notebook | Purpose |
 |---|---|
-| MaskAnalysis/measure_performance.ipynb | Measure performances using the  firmware simple **simpleserial-ascon-analysis-CWHUSKY.hex**|
+| MaskAnalysis/measure_performance.ipynb | Measure performances using the firmware **simpleserial-ascon.c**|
 
 ---
 
@@ -228,4 +228,4 @@ with 1000 traces per group across the full 12000-sample window.
 
 | Notebook | Purpose |
 |---|---|
-| WelchTestMasked/SecondOrderAnalysis/WelchT-Test_Second_Order.ipynb | TVLA analysis Second Order |
+| MaskAnalysis/SecondOrderAnalysis/WelchT-Test_Second_Order.ipynb | TVLA analysis Second Order |
