@@ -3,10 +3,10 @@
 ## Background and Motivation
 
 This work is a direct continuation of the masked ASCON-128 implementation developed
-in branch `maskHW`. The starting point is summarized below to provide context for
+in branch `MaskedASCON_ChipWhisperer_HUSKY`. The starting point is summarized below to provide context for
 the assembly-level analysis carried out here.
 
-### What was done in maskHW
+### What was done in MaskedASCON_ChipWhisperer_HUSKY
 
 A first-order Boolean masked implementation of ASCON-128 was ported to the SAM4S
 target. The implementation uses `N_SHARES = 2` (two shares per masked variable).
@@ -59,9 +59,7 @@ described in the rest of this document.
 
 ## Context
 
-The implementation uses `N_SHARES = 2` (first-order masking). All gadgets (`secure_and`,
-`secure_refresh`, `secure_xor`, `secure_right_rotate`, etc.) are implemented in C in
-`mask.c` / `mask.h`, and orchestrated by the `MASKED_ROUND` macro in `masked_round.h`.
+The implementation uses `N_SHARES = 2` (first-order masking).
 
 Hardware and acquisition parameters:
 
@@ -237,7 +235,7 @@ After recompilation the new `.lss` confirms:
 
 TVLA was performed with 1000 traces on the patched firmware:
 
-| | Original Masked (N_SHARES=2 -O3) | Maseked With Secure_And_Inlined (N_SHARES=2 -O3)  |
+| | Original Masked (N_SHARES=2 -O3) | Masked With Secure_And_Inlined (N_SHARES=2 -O3)  |
 |---|---|---|
 | Samples > ±4.5 | 54 | **8** |
 | Max \|t\| | 72.9 | **6.56** |
@@ -299,3 +297,5 @@ would provide stronger formal security guarantees.
 | File | Change |
 |---|---|
 | `mask.c` | `secure_and` replaced with Thumb-2 naked assembly under `#if __ARM_ARCH_7EM__ && N_SHARES==2`; `xoshiro256ss_next` marked `__attribute__((noinline))` |
+| `AssemblyProtection/acquireSCA_AssemblyProtection.ipynb` | TVLA trace acquisition with the patched firmware |
+| `AssemblyProtection/WelchT-test_AssemblyProtection.ipynb` | Two-pass Welch T-test analysis on the patched firmware |
