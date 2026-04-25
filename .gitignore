@@ -96,3 +96,7 @@ MaskAnalysis/SecondOrderAnalysis/tvla_traces_n3_03/
 MaskAnalysis/SecondOrderAnalysis/tvla_traces_n3_0s/
 AssemblyProtection/tvla_traces**
 AssemblyProtection/.ipynb_checkpoints/
+MaskAnalysis/
+Week1/
+WelchTestMasked/
+src/
