@@ -249,6 +249,8 @@ testing approximately 12500 independent samples at the ±4.5 threshold with
 dropped from 72.9 to 6.56 — a reduction of more than 10x — and the number of
 leaking samples dropped from 54 to 8.
 
+![TVLA ASM optimisation](images/tvla_masked_assembly_filtered.png)
+
 ---
 
 ## Discussion
