@@ -23,6 +23,12 @@ Mount a Side-Channel Attack (SCA) based on power consumption against a software 
   git switch -c SCA-Ascon-Attack
   ```
 
+## Dataset
+
+The power traces used in this branch are publicly available on Zenodo:
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19814219.svg)](https://doi.org/10.5281/zenodo.19814219)
+
 ## Repository Structure
 
 Only project-relevant files are annotated. ChipWhisperer framework files
