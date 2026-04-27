@@ -1,5 +1,11 @@
 # Masked ASCON-128 — Compiler Optimization Leakage Analysis and Fix
 
+## Dataset
+
+The power traces used in this branch are publicly available on Zenodo:
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19814219.svg)](https://doi.org/10.5281/zenodo.19814219)
+
 ## Background and Motivation
 
 This work is a direct continuation of the masked ASCON-128 implementation developed
