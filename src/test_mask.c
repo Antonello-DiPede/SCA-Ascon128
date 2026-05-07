@@ -1,13 +1,19 @@
+#include "utils.h"
+#include "prng.h"
 #include "mask.h"
 #include "minunit/minunit.h"
+
+#ifndef PRNG
+#define PRNG PRNG_XOSHIRO256SS
+#endif
 
 uint64_t x, y, z, n;
 masked_uint64_t a, b, c;
 
 void test_setup(void) {
-  x = next();
-  y = next();
-  n = next() % 64;
+  x = prng_next_64();
+  y = prng_next_64();
+  n = prng_next_64() % 64;
   mask(a, x);
   mask(b, y);
 }
@@ -154,18 +160,21 @@ int main(int argc, char *argv[]) {
   printf("\nTESTS PARAMETERS : \n");
   printf("  - N_SHARES: %d\n", N_SHARES);
   printf("  - N_TESTS:  %d\n", N_TESTS);
-  printf("  - PRNG:     %s\n", TEXTIFY(PRNG));
+  printf("  - PRNG:     "); PRINT_DEFINE(PRNG); printf("\n");
   printf("  - SEEDS:    %s %s %s %s\n\n", argv[1], argv[2], argv[3], argv[4]);
   
-  uint64_t state[4];
+  uint64_t seed[4];
   for(int i = 0; i < 4; i++)
   {
-    sscanf(argv[i + 1], "%" SCNx64, &state[i]);
+    sscanf(argv[i + 1], "%" SCNx64, &seed[i]);
   }
-	seed(state);
+	prng_init(PRNG, seed);
 
   MU_SUITE_CONFIGURE(test_setup, test_teardown);
 	MU_RUN_SUITE(test_mask);
 	MU_REPORT();
+
+  printf("Total randomness consumption: %" PRIu64 " bytes\n", prng_amount());
+  prng_close();
 	return MU_EXIT_CODE;
 }

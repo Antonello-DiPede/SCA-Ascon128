@@ -1,62 +1,9 @@
 #include <stdio.h>
 #include <inttypes.h>
+
+#include "utils.h"
+#include "prng.h"
 #include "mask.h"
-
-xoshiro256ss_state_t xoshiro256ss_state;
-
-void xoshiro256ss_seed(const uint64_t s[4]) {
-	for(int i = 0; i < 4; i++) {
-    xoshiro256ss_state.s[i] = s[i];
-  }
-	xoshiro256ss_state.count = 0;
-}
-
-uint64_t xoshiro256ss_next() {
-	uint64_t *s = xoshiro256ss_state.s;
-	const uint64_t result = rol64(s[1] * 5, 7) * 9;
-	const uint64_t t = s[1] << 17;
-
-	s[2] ^= s[0];
-	s[3] ^= s[1];
-	s[1] ^= s[2];
-	s[0] ^= s[3];
-
-	s[2] ^= t;
-	s[3] = rol64(s[3], 45);
-
-	xoshiro256ss_state.count += 1;
-
-	return result;
-}
-
-void xoshiro256ss_jump(void) {
-  static const uint64_t jump[] = { 0x180ec6d33cfd0aba, 0xd5a61266f0c9392c, 0xa9582618e03fc9aa, 0x39abdc4529b1661c };
-
-  uint64_t s0 = 0;
-  uint64_t s1 = 0;
-  uint64_t s2 = 0;
-  uint64_t s3 = 0;
-  for(int i = 0; i < 4; i++)
-    for(int b = 0; b < 64; b++) {
-      if(jump[i] & UINT64_C(1) << b) {
-        s0 ^= xoshiro256ss_state.s[0];
-        s1 ^= xoshiro256ss_state.s[1];
-        s2 ^= xoshiro256ss_state.s[2];
-        s3 ^= xoshiro256ss_state.s[3];
-      }
-      next();	
-    }
-
-  xoshiro256ss_state.s[0] = s0;
-  xoshiro256ss_state.s[1] = s1;
-  xoshiro256ss_state.s[2] = s2;
-  xoshiro256ss_state.s[3] = s3;
-#if VERBOSE != 0
-  char str[4 * 17];
-  xoshiro256ss_state_t2string(str);
-  LOG("\nINFO: xoshiro256ss_state = %s\n", str);
-#endif
-}
 
 void mask(masked_uint64_t m, const uint64_t v) 
 {
@@ -107,14 +54,14 @@ void _secure_refresh(uint64_t *a, const size_t n_shares)
   }
   if(n_shares == 2)
   {
-    uint64_t r = next();
+    uint64_t r = prng_next_64();
     a[0] ^= r;
     a[1] ^= r;
     return;
   }
   for(size_t i = 0; i < n_shares / 2; ++i)
   {
-    uint64_t r = next();
+    uint64_t r = prng_next_64();
     a[i] ^= r;
     a[n_shares / 2 + i] ^= r;
   }
@@ -123,7 +70,7 @@ void _secure_refresh(uint64_t *a, const size_t n_shares)
 
   for(size_t i = 0; i < n_shares / 2; ++i)
   {
-    uint64_t r = next();
+    uint64_t r = prng_next_64();
     a[i] ^= r;
     a[n_shares / 2 + i] ^= r;
   }
@@ -220,7 +167,7 @@ void secure_and(masked_uint64_t c, const masked_uint64_t a, const masked_uint64_
   {
     for(size_t j = i + 1; j < N_SHARES; ++j)
     {
-      uint64_t r = next();
+      uint64_t r = prng_next_64();
       c[i] ^= r;
       r ^= a[i] & b[j];
       r ^= a[j] & b[i];
@@ -248,7 +195,7 @@ void secure_or(masked_uint64_t c, const masked_uint64_t a, const masked_uint64_t
   
   for(size_t j = 1; j < N_SHARES; ++j)
   {
-    uint64_t r = next();
+    uint64_t r = prng_next_64();
     c[0] ^= r;
     r ^= ~a[0] & b[j];
     r ^= a[j] & ~b[0];
@@ -259,7 +206,7 @@ void secure_or(masked_uint64_t c, const masked_uint64_t a, const masked_uint64_t
   {
     for(size_t j = i + 1; j < N_SHARES; ++j)
     {
-      uint64_t r = next();
+      uint64_t r = prng_next_64();
       c[i] ^= r;
       r ^= a[i] & b[j];
       r ^= a[j] & b[i];
@@ -408,32 +355,8 @@ void secure_right_rotate_in_place(masked_uint64_t a, const uint8_t n)
 }
 
 #if VERBOSE != 0
-/**
- * @brief convert array of uint64_t to hexadecimal string
- * array cells are converted to strings of 16 hexadecimal digits and separated by spaces
- *
- * @param[out] str  hexadecimal string
- * @param[in]  a    array to stringify
- * @param[in]  size number of array cells
- */
-void uint64_t_array2string(char *str, const uint64_t *a, const size_t size)
-{
-  sprintf(str, "%16" PRIx64, a[0]);
-  str += 16;
-  for(size_t i = 1; i < size; ++i)
-  {
-    sprintf(str, " %16" PRIx64, a[i]);
-    str += 17;
-  }
-}
-
 void masked_uint64_t2string(char *str, const masked_uint64_t m)
 {
   uint64_t_array2string(str, m, N_SHARES);
-}
-
-void xoshiro256ss_state_t2string(char *str)
-{
-  uint64_t_array2string(str, xoshiro256ss_state.s, 4);
 }
 #endif

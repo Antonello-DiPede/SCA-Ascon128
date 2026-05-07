@@ -2,7 +2,7 @@
 
 N_SHARES   := 2
 N_TESTS    := 10
-PRNG       := XOSHIRO
+PRNG       := PRNG_XOSHIRO256SS
 SEEDS      := 1e480d100d5eb50e 0f0e720c1695092c 2d9e1a0a69465fbf 52603c08ea8f6029
 VERBOSE    := 0
 BUILD      := build
@@ -33,7 +33,7 @@ GOALS
 VARIABLES (valid values): current value
     N_SHARES   number of shares, also masking order plus one (>= 2): $(N_SHARES)
     N_TESTS    number of tests to run (positive integer): $(N_TESTS)
-    PRNG       pseudo random generator (XOSHIRO): $(PRNG)
+    PRNG       pseudo random generator (PRNG_ZERO PRNG_XOSHIRO256SS PRNG_DEVURANDOM): $(PRNG)
     SEEDS      seed for PRNG (four 64 bits hexadecimal numbers): $(SEEDS)
     VERBOSE    enable verbose output (0, 1): $(VERBOSE)
     BUILD      build directory: $(BUILD)
@@ -66,7 +66,7 @@ $(DEP):
 
 include $(wildcard $(DEP))
 
-$(BUILD)/test_mask: $(BUILD)/mask.o $(BUILD)/test_mask.o
+$(BUILD)/test_mask: $(BUILD)/utils.o $(BUILD)/prng.o $(BUILD)/xoshiro256ss.o $(BUILD)/mask.o $(BUILD)/test_mask.o
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
 
 clean:
