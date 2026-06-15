@@ -6,7 +6,7 @@
 - The Chipwhisperer documentation: https://chipwhisperer.readthedocs.io/
 - The Chipwhisperer tutorials (jupyter notebooks) on GitHub: https://github.com/newaetech/chipwhisperer-jupyter
 
-# Side-Channel Analysis and Boolean Masking of ASCON-128A on ARM Cortex-M4
+# Spring2026: Side-Channel Analysis and Boolean Masking of ASCON-128A on ARM Cortex-M4
 
 **Author:** Antonello Di Pede
 **Supervisor:** Prof. Renaud Pacalet
@@ -43,9 +43,9 @@ The work covers two main axes:
 
 ## Report and Presentation
 
-- **Full report (PDF)**: [`Report/SCA_ASCON_ReportDiPedeAntonello.pdf`](Report/SCA_ASCON_ReportDiPedeAntonello.pdf)
-- **Report source (LaTeX)**: [`Report/`](Report/)
-- **Defense slides (PDF)**: [`Slides/SCA-ASCON-Slides.pdf`](Slides/SCA-ASCON-Slides.pdf)
+- **Full report (PDF)**: [`SCA_ASCON_ReportDiPedeAntonello.pdf`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Report/SCA_ASCON_ReportDiPedeAntonello.pdf?ref_type=heads)
+- **Report source (LaTeX)**: [`Report/`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/SCA-Ascon-Attack/Report?ref_type=heads)
+- **Defense slides (PDF)**: [`SCA-ASCON-Slides.pdf`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Slides/SCA-ASCON-Slides.pdf?ref_type=heads)
 
 ## Project Structure
 
