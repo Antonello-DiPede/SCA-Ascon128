@@ -1,0 +1,1258 @@
+\documentclass[journal]{IEEEtran}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit}
+\usepackage{float}
+\usepackage{caption}
+
+
+% ── Listing style ─────────────────────────────────────────────────────────────
+\lstdefinestyle{asm}{
+    basicstyle=\ttfamily\footnotesize,
+    commentstyle=\color{gray}\itshape,
+    backgroundcolor=\color{gray!5},
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    breaklines=true,
+}
+
+\lstdefinestyle{cstyle}{
+    language=C,
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    backgroundcolor=\color{gray!5},
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    breaklines=true,
+}
+
+\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=black}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+\title{Side-Channel Analysis and Boolean Masking of ASCON-128 on ARM Cortex-M4}
+
+\author{Antonello~Di~Pede\\
+    \textit{EURECOM, Sophia Antipolis, France}\\
+    \textit{Supervisor: Prof.\ Renaud Pacalet}\\
+    \textit{June 18, 2026}
+}
+
+\maketitle
+
+% ── Abstract ──────────────────────────────────────────────────────────────────
+\begin{abstract}
+This report presents a complete side-channel analysis of the ASCON-128 
+lightweight authenticated encryption algorithm, standardised by NIST in 
+2025~\cite{nist_ascon}, running on an ARM Cortex-M4 microcontroller 
+(SAM4S) using a ChipWhisperer Husky acquisition platform. The work 
+covers both the attack and the defence sides of the problem.
+On the attack side, a Correlation Power Analysis (CPA) attack based on 
+the Hamming distance leakage model~\cite{brier2004} is mounted against 
+the ASCON-128 initialisation phase. A byte-level approach targeting the S-box is first evaluated but found 
+insufficient due to the single-bit Hamming Weight discrimination limit. A nibble-level model targeting the output 
+of the linear diffusion layer is then developed, enabling complete recovery 
+of the 128-bit secret key in 21\,500 power traces. The result is then validated on two independent random keys.
+On the defence side, a Boolean masked implementation of ASCON-128 is 
+developed following the ISW probing model~\cite{isw2003} and the 
+SP-NIB composability framework of Cassiers and 
+Standaert~\cite{cassiers2020}. The implementation is ported to the SAM4S 
+target board and evaluated using Test Vector Leakage Assessment 
+(TVLA)~\cite{goodwill2011} at masking orders one and two. First-order 
+masking reduces leaking samples from 1099 to 49 and the maximum 
+$|t|$-statistic from 106.6 to 17.2. Second-order TVLA at $N_\mathit{shares} = 3$ 
+confirms probing-model security with no leaking sample pairs after 
+two-pass filtering.
+Compiler optimisation is identified as a threat to masking effectiveness: 
+at \texttt{-O3}, the C implementation reaches a maximum $|t|$ of 72.9. 
+Assembly-level analysis traces the root cause to a structural first-order 
+leak in the \texttt{secure\_and} gadget induced by register reuse across 
+shares. Rewriting the gadget in Thumb-2 inline assembly reduces the 
+maximum $|t|$ from 72.9 to 6.56 and leaking samples from 54 to 8.
+All source code, firmware, and Jupyter notebooks are available in the project GitLab repository\cite{sca_ascon_repo}. 
+Power trace datasets are publicly available on \cite{zenodo_traces}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Side-channel analysis, CPA, ASCON-128, Boolean masking, TVLA, ARM Cortex-M4, ChipWhisperer.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+Embedded cryptographic devices are deployed in security-critical
+applications ranging from IoT sensors to smart cards and hardware
+security modules. While the mathematical security of a cryptographic
+primitive can be formally proven, its physical implementation may
+expose sensitive information through measurable side effects such as
+power consumption, electromagnetic radiation, or timing
+variation~\cite{brier2004}. Power side-channel attacks exploit the
+data-dependent power consumption of a device to recover secret key
+material without breaking the underlying cipher, and they represent
+one of the most practical threats to real-world implementations of
+symmetric cryptography.
+
+ASCON is a family of lightweight authenticated encryption and hashing
+algorithms designed by Dobraunig, Eichlseder, Mendel, and
+Schl\"{a}ffer. The standard specifies four algorithms
+including Ascon-AEAD128, making ASCON the reference cipher for
+resource-constrained environments such as IoT devices, embedded
+systems, and low-power sensors. The combination of its widespread
+adoption and deployment on physically exposed hardware makes
+ASCON a natural target for side-channel analysis.
+
+This report documents a full side-channel analysis project conducted
+on an unprotected ASCON-128 implementation running on a target
+microcontroller, followed by the design, implementation, and
+evaluation of a Boolean masking countermeasure. The work is structured
+into four successive phases, each corresponding to a branch of the
+project repository hosted at~\cite{sca_ascon_repo}.
+
+\begin{enumerate}
+  \item \textbf{Side-channel attack}
+  (\href{https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/SCA-Ascon-Attack?ref_type=heads}{\texttt{SCA-Ascon-Attack}}): The unprotected reference ASCON-128 implementation~\cite{ascon_ref}
+  running on a SAM4S ARM Cortex-M4 target is attacked using Test
+  Vector Leakage Assessment (TVLA)~\cite{goodwill2011} for leakage
+  localisation and Correlation Power Analysis
+  (CPA)~\cite{brier2004} for key recovery. The attack targets the state words $s_{x_4}$ and $s_{x_1}$ after the linear diffusion layer of Round~1 and recovers the full 128-bit secret key.
+
+  \item \textbf{Masked PC implementation}
+  (\href{https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_PC?ref_type=heads}{\texttt{MaskedASCON\_PC}}): A Boolean masked
+  implementation of ASCON-128A is developed in C, following the
+  masking library provided by Prof.~Pacalet and the composability
+  framework of Cassiers and Standaert~\cite{cassiers2020}.
+  Correctness is validated at masking orders up to
+  $N_{\mathit{shares}} = 4$ using a unit test suite.
+
+  \item \textbf{Board porting and TVLA evaluation}
+  (\href{https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_ChipWhisperer_HUSKY?ref_type=heads}{\texttt{MaskedASCON\_ChipWhisperer\_HUSKY}}): The masked
+  implementation is ported to the SAM4S target and evaluated with
+  TVLA using a ChipWhisperer Husky acquisition platform. The
+  analysis covers first- and second-order leakage at
+  $N_{\mathit{shares}} \in \{2,3\}$ and quantifies the effect of
+  compiler optimisation on masking effectiveness.
+
+ \item \textbf{Assembly-level fix}
+ (\href{https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_Assembly_Optimization?ref_type=heads}{\texttt{MaskedASCON\_\allowbreak Assembly\_\allowbreak Optimization}}): Compiler optimisation
+ is shown to reintroduce first-order leakage in an otherwise
+ source-level secure masked implementation. The root cause is
+ identified through disassembly analysis and addressed with a
+ targeted Thumb-2 inline assembly fix, confirmed by TVLA.
+
+\end{enumerate}
+The remainder of this report is organised as follows.
+Section~\ref{sec:background} provides background on the ASCON
+permutation, power side-channel analysis, and Boolean masking
+theory. Section~\ref{sec:setup} describes the experimental setup.
+Sections~\ref{sec:attack}--\ref{sec:assembly} present the four phases
+of the project in order. Section~\ref{sec:conclusion} concludes.
+
+% ── 2. Background ─────────────────────────────────────────────────────────────
+\section{Background}
+\label{sec:background}
+
+\subsection{ASCON-128}
+\label{sec:bg_ascon}
+This project targets the ASCON-128A authenticated encryption
+variant, which takes a 128-bit key, a 128-bit nonce, an
+arbitrary-length plaintext, and optional associated data as
+input, and produces a ciphertext of the same length as the
+plaintext together with a 128-bit authentication tag.
+
+\subsubsection*{State and permutation structure}
+The ASCON permutation operates on a 320-bit state~$\mathcal{S}$
+represented as five 64-bit words $S_0, \ldots, S_4$.
+Each round applies three successive layers~\cite{nist_ascon}:
+
+\begin{enumerate}
+  \item \emph{Constant-addition} ($p_C$): a round-dependent 64-bit
+  constant is XORed into $S_2$.
+
+  \item \emph{Substitution} ($p_S$): a 5-bit S-box is applied in
+  parallel to all 64 column slices of the state. This is the only
+  non-linear layer.
+
+  \item \emph{Linear diffusion} ($p_L$): each word $S_i$ is updated
+  as $S_i \leftarrow S_i \oplus (S_i \ggg r_i^{(0)}) \oplus
+  (S_i \ggg r_i^{(1)})$, where $\ggg$ denotes right rotation and
+  the constants are fixed per word.
+\end{enumerate}
+
+The full permutation $\mathit{Ascon\text{-}p}[r]$ iterates this
+round function $r$ times. The two main instances are
+$\mathit{Ascon\text{-}p}[12]$, used during initialisation and
+finalisation, and $\mathit{Ascon\text{-}p}[8]$, used during
+associated data and plaintext processing.
+
+\subsubsection*{The $\chi$ layer}
+The substitution layer implements the following five Boolean
+equations acting on bit slice $j$ for $0 \leq j < 64$~\cite{nist_ascon}:
+
+\begin{align}
+  t_0 &= s_0 \oplus (\lnot s_1) \mathbin{\&} s_2, \notag\\
+  t_1 &= s_1 \oplus (\lnot s_2) \mathbin{\&} s_3, \notag\\
+  t_2 &= s_2 \oplus (\lnot s_3) \mathbin{\&} s_4, \notag\\
+  t_3 &= s_3 \oplus (\lnot s_4) \mathbin{\&} s_0, \notag\\
+  t_4 &= s_4 \oplus (\lnot s_0) \mathbin{\&} s_1.
+  \label{eq:chi}
+\end{align}
+
+\subsubsection*{Initialisation phase}
+The 128-bit key $K$ and nonce $N$ are loaded into the state
+as~\cite{nist_ascon}:
+\begin{equation}
+  \mathcal{S} \leftarrow IV \Vert K \Vert N,
+  \label{eq:init}
+\end{equation}
+followed by $\mathit{Ascon\text{-}p}[12]$ and a key XOR-back into
+the last 128 bits of the state. The IV is a fixed public constant
+determined by the algorithm variant~\cite{nist_ascon}.
+
+\subsection{Power Side-Channel Analysis}
+\label{sec:bg_sca}
+
+\subsubsection*{The Hamming Distance leakage model}
+In CMOS technology, power consumption is dominated by the energy
+required to charge and discharge bus capacitances. Each time a
+register is updated, the number of bits that switch state
+determines the instantaneous current drawn. Brier, Clavier, and
+Olivier~\cite{brier2004} formalise this as the \emph{Hamming
+Distance} (HD) model: the power consumed during a register
+transition from value $A$ to value $B$ is
+\begin{equation}
+  W = a \cdot \mathrm{HD}(A,B) + b
+    = a \cdot \mathrm{HW}(A \oplus B) + b,
+  \label{eq:hd}
+\end{equation}
+where $a$ is a proportionality constant, $b$ captures noise and
+data-independent contributions, and $\mathrm{HW}(\cdot)$ denotes
+the Hamming weight.
+\subsubsection*{Correlation Power Analysis}
+Correlation Power Analysis (CPA), presented by Brier \emph{et
+al.}~\cite{brier2004}, exploits the linear relationship of
+Equation~\eqref{eq:hd} to recover secret key material. Given $N$
+power traces $W_i(t)$ collected with known plaintexts $M_i$, the
+attack proceeds as follows for each key hypothesis $k^*$:
+
+\begin{enumerate}
+  \item Compute a predicted power consumption $H_i(k^*) =
+  \mathrm{HW}(v_i(k^*))$, where $v_i(k^*)$ is a sensitive
+  intermediate value that depends on both the known data and the
+  key hypothesis.
+
+  \item Compute the Pearson correlation $\hat{\rho}(k^*,t)$ coefficient between the
+  predicted values $\{H_i(k^*)\}$ and the measured traces
+  $\{W_i(t)\}$ at each sample point~$t$.
+
+  \item The key hypothesis maximising $|\hat{\rho}(k^*,t)|$ over
+  all $t$ is the most likely correct sub-key.
+\end{enumerate}
+
+Brier \emph{et al.}~\cite{brier2004} show that when the leakage
+model matches the device, the correct hypothesis yields a strictly
+higher correlation than any wrong hypothesis. An important property
+of the method is that \emph{partial correlation} still exists when
+only $l$ bits out of a $m$-bit word are modelled: the expected
+correlation is reduced by a factor of $\sqrt{l/m}$ relative to
+the full-word prediction~\cite{brier2004}. This allows attacking
+small subsets of key bits independently, at the cost of a
+proportionally reduced signal.
+
+\subsubsection*{Test Vector Leakage Assessment}
+Test Vector Leakage Assessment (TVLA), formalised by Goodwill
+\emph{et al.}~\cite{goodwill2011}, provides a model-free
+statistical test for the presence of side-channel leakage. Traces
+are partitioned into two groups: a \emph{fixed} group, acquired
+with a fixed key and random nonces, and a \emph{random} group,
+acquired with uniformly random keys and nonces. The Welch
+$t$-statistic is computed point-wise over the trace:
+\begin{equation}
+  t(s) =
+  \frac{\bar{W}_\mathrm{fixed}(s) - \bar{W}_\mathrm{random}(s)}
+  {\sqrt{\dfrac{\sigma^2_\mathrm{fixed}(s)}{N_\mathrm{fixed}}
+        +\dfrac{\sigma^2_\mathrm{random}(s)}{N_\mathrm{random}}}},
+  \label{eq:tvla}
+\end{equation}
+where $\bar{W}$ and $\sigma^2$ are the sample mean and unbiased
+variance at sample point $s$. A value $|t(s)| > 4.5$ provides
+evidence of first-order leakage at sample $s$~\cite{goodwill2011}.
+
+To suppress false positives that arise from testing thousands of
+independent sample points simultaneously, the methodology requires
+two independent experiments with independently chosen fixed
+keys~\cite{goodwill2011}. A sample is flagged as leaking only if
+$|t(s)|$ exceeds the threshold in both experiments; isolated
+exceedances in a single pass are discarded as statistical
+fluctuations.
+
+\subsubsection*{Second-order TVLA}
+Second-order leakage, invisible to the first-order test,
+can be detected by pre-processing the traces before applying the
+Welch T test. Following~\cite{tvla_dtr},
+second-order TVLA computes, for each pair of sample points
+$(i, j)$, the \emph{centred product}:
+\begin{equation}
+  z_t(i,j) =
+  \bigl(W_t(i) - \bar{W}(i)\bigr)
+  \cdot
+  \bigl(W_t(j) - \bar{W}(j)\bigr),
+  \label{eq:so_tvla}
+\end{equation}
+and then applies the Welch $t$-test to the resulting bivariate
+pre-processed traces. A leaking pair $(i,j)$ signals that the
+joint distribution of power at those two time instants depends on
+the key. The significance threshold is raised to $\pm
+5\sigma$~\cite{tvla_dtr}, and the same two-pass filtering
+criterion is applied.
+
+\subsection{Boolean Masking}
+\label{sec:bg_masking}
+
+\subsubsection*{The probing model}
+Ishai, Sahai, and Wagner~\cite{isw2003} introduced the
+\emph{$t$-probing model}: a circuit is $t$-probing secure if an
+adversary observing any $t$ intermediate wire values learns nothing
+about the sensitive inputs. Their construction splits each
+sensitive variable $x$ into $d = t+1$ \emph{shares}
+$x_0,\ldots,x_{d-1}$ such that
+\begin{equation}
+  x = x_0 \oplus \cdots \oplus x_{d-1},
+  \label{eq:sharing}
+\end{equation}
+and replaces each gate with a \emph{secure gadget} that operates
+on shares only. Any set of at most $d-1$ shares is uniformly distributed and
+independent of the secret, so an adversary
+limited to $t = d-1$ probes cannot reconstruct it.
+
+\subsubsection*{Composability: NI, SNI}
+$t$-probing security is not preserved under composition: the
+connection of two $t$-probing-secure gadgets is not necessarily
+$t$-probing secure~\cite{cassiers2020}. Cassiers and
+Standaert~\cite{cassiers2020} establish a hierarchy of stronger
+notions that enable secure composition.
+
+A gadget is \emph{$t$-Non-Interfering} ($t$-NI) if any set of
+$t' \leq t$ internal probes can be simulated using at most $t'$
+shares of each input~\cite{cassiers2020}. Intuitively, $t$-NI bounds how much information about the inputs
+an adversary can extract by probing the internals of a gadget: each
+probe ``costs'' at most one share of each input to simulate, so the
+adversary never learns more than $t'$ shares of any sensitive
+variable from $t'$ probes.
+
+As a concrete example, consider a trivial masked XOR gadget with
+$d = 2$ shares. A sensitive value $x$ is split into shares
+$(x_0, x_1)$ with $x = x_0 \oplus x_1$, and similarly $y$ into
+$(y_0, y_1)$. The gadget computes:
+\begin{align*}
+  z_0 &= x_0 \oplus y_0, \\
+  z_1 &= x_1 \oplus y_1.
+\end{align*}
+Suppose the adversary places one probe on the wire carrying $z_0 =
+x_0 \oplus y_0$. A simulator can reproduce the exact distribution of
+this probe value knowing only $x_0$ and $y_0$ — one share of each
+input. No information about $x_1$ or $y_1$ is needed, and knowing
+$x_0$ alone reveals nothing about the secret $x = x_0 \oplus x_1$
+since $x_1$ is uniformly random.\newline\newline
+A gadget is \emph{$t$-Strong-Non-Interfering} ($t$-SNI) if any
+set of $t_1$ internal probes and $t_2$ output probes with
+$t_1 + t_2 \leq t$ can be simulated using only $t_1$ shares of
+each input~\cite{cassiers2020}. The critical difference from
+$t$-NI is how output probes are treated: in $t$-NI every probe
+— internal or output — requires one input share to simulate;
+in $t$-SNI only internal probes require input shares, while
+output probes are free.
+This distinction matters when gadgets are chained. With $t$-NI,
+a probe on the output of a gadget propagates backwards and
+requires one share of the input to be simulated. When multiple
+gadgets are composed, these requests accumulate: probes in
+different parts of the circuit can converge on the same
+intermediate node, eventually exposing enough shares to
+compromise the secret. With $t$-SNI, output probes are absorbed
+at each gadget boundary and never propagate upstream — the
+simulator reproduces output values from randomness alone, without
+ever accessing the input shares. SNI gadgets therefore act as
+barriers in the probe propagation
+framework~\cite{cassiers2020}: whatever is observed downstream,
+the input remains completely hidden.
+
+\begin{figure}[H]
+\centering
+\scalebox{0.95}{
+\begin{tikzpicture}[
+  node distance=0.55cm,
+  box/.style={rectangle, rounded corners=3pt, draw, minimum width=1.6cm,
+              minimum height=0.6cm, font=\scriptsize, align=center},
+  inp/.style={box, fill=blue!10, draw=blue!50},
+  gad/.style={box, fill=gray!12, draw=gray!50, minimum width=2.2cm},
+  outp/.style={box, fill=teal!15, draw=teal!50},
+  con/.style={box, minimum width=2.2cm, minimum height=0.7cm,
+              font=\scriptsize\bfseries, align=center},
+  arr/.style={-{Stealth[length=4pt]}, thin},
+  proparr/.style={-{Stealth[length=4pt]}, dashed, thin},
+]
+
+%% ── COLUMN 1: t-NI ──────────────────────────────────────────────────
+\node[inp] (ni_x0) {$x_0$};
+\node[inp, right=0.4cm of ni_x0] (ni_x1) {$x_1$};
+\node[gad, below=0.55cm of ni_x0, xshift=0.55cm] (ni_g) {NI gadget\\$f(x_0,x_1)$};
+\node[outp, below=0.55cm of ni_g] (ni_z) {$z_0$ (output)};
+
+\draw[arr] (ni_x0) -- (ni_x0 |- ni_g.north);
+\draw[arr] (ni_x1) -- (ni_x1 |- ni_g.north);
+\draw[arr] (ni_g) -- (ni_z);
+
+\node[circle, fill=red!70, inner sep=2pt, right=0.1cm of ni_z] (ni_p) {};
+\node[font=\tiny, right=0.05cm of ni_p, text=red!70!black] {probe};
+
+\draw[proparr, red!70, thick]
+  (ni_z.west) -- ++(-0.3,0) |- (ni_x0.west);
+
+\node[font=\tiny, align=center, below=0.35cm of ni_z, text=red!60!black]
+  (ni_lbl) {Probe propagates back\\$\rightarrow$ needs 1 input share};
+
+\node[con, fill=red!12, draw=red!40, below=0.3cm of ni_lbl, text=red!60!black]
+  {Risk:\\shares accumulate};
+
+\node[font=\small\bfseries, above=0.3cm of ni_x0, xshift=0.55cm] {$t$-NI};
+
+%% ── COLUMN 2: t-SNI ─────────────────────────────────────────────────
+\node[inp, right=1.5cm of ni_x1] (sni_x0) {$x_0$};
+\node[inp, right=0.4cm of sni_x0] (sni_x1) {$x_1$};
+\node[gad, below=0.55cm of sni_x0, xshift=0.55cm] (sni_g)
+  {SNI gadget\\$f(x_0,x_1)$+refresh};
+\node[outp, below=0.55cm of sni_g] (sni_z) {$z_0$ (output)};
+
+\draw[arr] (sni_x0) -- (sni_x0 |- sni_g.north);
+\draw[arr] (sni_x1) -- (sni_x1 |- sni_g.north);
+\draw[arr] (sni_g) -- (sni_z);
+
+\node[circle, fill=orange!80, inner sep=2pt, right=0.1cm of sni_z] (sni_p) {};
+\node[font=\tiny, right=0.05cm of sni_p, text=orange!70!black] {probe};
+
+
+\draw[green!50!black, line width=1.5pt]
+  ([xshift=-0.3cm]sni_g.south west) -- ([xshift=0.3cm]sni_g.south east);
+\node[font=\tiny, text=green!40!black, above=0.02cm of sni_g.south, xshift=0.3cm]
+
+\draw[proparr, orange!70, thick] (sni_z.north) -- (sni_g.south);
+
+\node[font=\tiny, align=center, below=0.35cm of sni_z, text=orange!70!black]
+  (sni_lbl) {Probe absorbed\\$\rightarrow$ 0 input shares needed};
+
+\node[con, fill=teal!12, draw=teal!40, below=0.3cm of sni_lbl, text=teal!30!black]
+  {Safe composition\\(single-output)};
+
+\node[font=\small\bfseries, above=0.3cm of sni_x0, xshift=0.55cm] {$t$-SNI};
+
+
+\end{tikzpicture}}
+\caption{Comparison of $t$-NI and $t$-SNI masking gadgets.}
+\label{fig:ni_sni}
+\end{figure}
+
+\textit{The SP-NIB condition:} For gadgets built by composing NI
+and SNI sub-gadgets, Cassiers and Standaert~\cite{cassiers2020}
+provide a graph-theoretic security criterion. Given a composite
+gadget, its \emph{simplified computation graph} is obtained by
+removing all SNI refresh vertices and their incident
+edges~\cite{cassiers2020}. A composite gadget satisfies the
+\emph{Single-Path-NI-Built} (SP-NIB) condition if it is
+implemented with only NI gadgets and SNI refreshes, and if in
+the simplified computation graph there is at most one directed
+path between any pair of vertices~\cite{cassiers2020}. Cassiers
+and Standaert prove that any SP-NIB gadget is $t$-NI and
+therefore $t$-probing secure~\cite{cassiers2020}.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+All experiments were conducted on the same physical platform.
+The target device is a SAM4S ARM Cortex-M4 microcontroller
+mounted on a ChipWhisperer CW313 interface board. Power traces
+were acquired using a ChipWhisperer Husky oscilloscope at a
+sampling rate of 29.45~MHz, corresponding to approximately 4.07
+samples per clock cycle at the target clock frequency. All
+firmware was built using the SimpleSerial protocol and compiled
+with:
+\begin{center}
+\texttt{make PLATFORM=CWHUSKY CRYPTO\_TARGET=NONE}
+\end{center}
+
+The power traces used throughout this project are publicly
+available on Zenodo~\cite{zenodo_traces}. All firmware,
+acquisition notebooks, and analysis notebooks are organised in
+dedicated branches of the project
+repository~\cite{sca_ascon_repo}, as discussed in Section~\ref{sec:intro}.
+
+\section{Side-Channel Attack}
+\label{sec:attack}
+
+\subsection{TVLA — Leakage Localization}
+\label{sec:tvla}
+
+Prior to mounting a key-recovery attack, TVLA~\cite{goodwill2011}
+was used to confirm the presence of key-dependent leakage and to
+localise it within the trace. The firmware was modified to execute
+only the initialisation phase of ASCON-128A — the state load,
+$\mathit{Ascon\text{-}p}[12]$, and key XOR-back — with the
+trigger window wrapping exactly this computation. Eight groups of
+1000 traces each were acquired under the fixed/random key
+structure described in Section~\ref{sec:bg_sca}.
+
+The two-pass Welch $t$-test on Groups~1--4 produced 1099 leaking
+samples after filtering, with a peak $|t| = 106.62$ at sample~452.
+
+To localise precisely the leak, a sweep firmware was
+developed that progressively narrows the trigger window. A
+round-level sweep showed that the peak $|t| \approx 112$ is
+already present with a single round captured and does not increase
+when more rounds are added, confirming that the dominant leak
+originates in Round~1. A sub-round sweep firmware then separated the state
+setup, the S-box, and the linear diffusion layer:
+
+\begin{table}[h]
+\centering
+\caption{Sub-round sweep TVLA results — Round 1.}
+\label{tab:sweep}
+\begin{tabular}{lcc}
+\hline
+Captured window & Max $|t|$ & Leaking samples \\
+\hline
+Setup only (no round)          & 68.87  & 77  \\
+Setup + S-box                  & 74.51  & 150 \\
+Setup + S-box + linear diffusion & 113.81 & 365 \\
+\hline
+\end{tabular}
+\end{table}
+
+The setup phase already leaks ($|t| \approx 68.87$), attributable to
+the \texttt{LOADBYTES} instructions that load the key into
+registers. The S-box contributes little additional leakage
+($|t|$ rises from 68.87 to 74.51). The linear diffusion layer produces
+the strongest signal ($|t|$ jumps to 113.81) due to the large number
+of bit transitions in its rotation and XOR operations.
+
+% ── IV.B ─────────────────────────────────────────────────────────────
+\subsection{Assembly Analysis}
+\label{sec:asm_analysis}
+
+A minimal firmware was created that captures exactly one ROUND
+call with \texttt{trigger\_high} and \texttt{trigger\_low}
+wrapping it. Analysis of the compiled \texttt{.lss} disassembly
+revealed that the compiler inlines the full \texttt{ROUND} logic
+into \texttt{init\_round1}. Inside the inlined S-box, two AND
+instructions were identified where a secret key slice and a fully
+nonce-derived value are combined for the first time:
+
+\begin{center}
+\texttt{and.w r1, r1, r8} \quad ; $\sim(IV_\mathrm{hi} \oplus
+N_{1,\mathrm{hi}}) \;\&\; K_{0,\mathrm{hi}}$ \\
+\texttt{and.w r4, r4, r9} \quad ; $\sim(IV_\mathrm{lo} \oplus
+N_{1,\mathrm{lo}}) \;\&\; K_{0,\mathrm{lo}}$
+\end{center}
+
+The Hamming Distance model was considered for these instructions
+since the pre-write register value is fully known. Since one of 
+the operands is also the destination register, when
+the key bit $K = 1$, the HD between the before and after states
+of the destination register is always zero regardless of the
+nonce, making the Pearson correlation coefficient undefined.
+The Hamming Weight model was also tested but produced inconsistent
+results. The instruction-level approach was therefore
+abandoned.
+
+% ── IV.C ─────────────────────────────────────────────────────────────
+\subsection{CPA — Byte-Level Attack}
+\label{sec:cpa_byte}
+
+Following the assembly analysis, the attack was reoriented toward
+an algorithmic intermediate variable rather than a specific
+instruction. The target is $t_{x_4}$, the S-box output for
+word~$x_4$ after Round~1, given by~\cite{nist_ascon}:
+\begin{equation}
+  t_{x_4} = (N_0 \oplus N_1) \oplus \bigl(\sim(IV \oplus N_1)
+  \;\&\; K_0\bigr).
+  \label{eq:tx4}
+\end{equation}
+For each byte position $b$ (0--7), only one byte of $K_0$ appears,
+giving 256 hypotheses per byte. The HW model
+$H_i(k^*) = \mathrm{HW}(t_{x_4,b}[i])$ was used together with
+the Pearson correlation.
+
+A key-independent synchronisation anchor was constructed by
+correlating $\mathrm{HW}(N_{0,\mathrm{lo}} \oplus
+N_{1,\mathrm{lo}})$ with the traces, locating the sample where
+\texttt{eors r0, r6} ($s_{x_4} \mathrel{\oplus}= s_{x_3}$)
+executes. This yields $\mathit{sync\_lo} = 496$, $|\hat\rho| =
+0.52$, with no key knowledge used. The search window was set to
+$[\mathit{sync\_lo}+1,\; \mathit{sync\_lo}+31]$. The width of 30 
+samples is conservative — wide enough to contain the S-box leakage for all bytes
+
+Running the attack on 360\,000 traces recovered 4 out of 8 bytes
+of $K_0$. The three failing bytes (1, 3, 6) each have a winning
+hypothesis that differs from the true key by exactly one bit,
+with a correlation gap of 0.0004--0.015 — too small to be
+reliable given the physical noise of the device. This is a
+structural limit of the byte-level HW model: the discriminating
+signal between two hypotheses differing by a single bit takes
+only three distinct values $\{-1, 0, +1\}$ across all traces,
+and cannot be resolved by increasing the trace count or attempting
+a joint two-byte attack. Byte~7 fails for a separate reason unrelated to the HW model
+and was not further investigated, as the byte-level approach
+had already proven insufficient for three other bytes.
+
+% ── IV.D ─────────────────────────────────────────────────────────────
+\subsection{CPA — Nibble Attack on the Linear Diffusion Layer}
+\label{sec:cpa_nibble}
+
+\subsubsection*{Motivation and firmware modification}
+The byte-level attack is structurally blocked by the single-bit
+HW discrimination limit. Following the professor's suggestion, the
+attack was moved to the state word $s_{x_4}$ \emph{after} the
+linear diffusion layer, where each output bit depends on three key
+bits rather than one. The original firmware eliminated the linear
+diffusion of $x_4$ as dead code; this was fixed by adding
+\texttt{STOREBYTES(out+16, s.x[4], 8)} to the SimpleSerial
+output, forcing the compiler to preserve the full computation.
+
+\subsubsection*{Attack target}
+The linear diffusion layer computes~\cite{nist_ascon}:
+\begin{equation}
+\small
+  s_{x_4}[i] = t_{x_4}[i] \oplus t_{x_4}[(i{+}7)\bmod 64]
+               \oplus t_{x_4}[(i{+}41)\bmod 64].
+  \label{eq:ld_x4}
+\end{equation}
+Each output bit $s_{x_4}[i]$ depends on three $K_0$ bits:
+$K_0[i]$, $K_0[(i{+}7)\bmod 64]$, and $K_0[(i{+}41)\bmod 64]$.
+For a nibble of 4 consecutive bits, the number of distinct $K_0$
+bits involved is 12, giving $2^{12} = 4096$ hypotheses per
+nibble. The attack iterates over all 16 nibbles (bits 0--3,
+4--7, \ldots, 60--63).
+
+\subsubsection*{Majority vote}
+Each $K_0$ bit appears in exactly three nibbles by construction
+of Equation~\eqref{eq:ld_x4}. Each nibble produces an
+independent vote for each key bit it covers; the final bit value
+is determined by majority vote across the three covering nibbles.
+
+\subsubsection*{Search window}
+The synchronisation anchor $\mathit{sync\_lo} = 456$ is found
+by correlating $\mathrm{HW}(N_{0,\mathrm{lo}} \oplus
+N_{1,\mathrm{lo}})$ with the traces, locating the instruction
+\texttt{eors r0, r6} with no key knowledge. The lower bound of
+the search window is derived from the \texttt{.lss}: 40 ARM
+instructions separate the anchor from the first linear diffusion
+instruction of $x_4$ (\texttt{lsrs r5, r3, \#7} at
+\texttt{0x400282}). At 4.07 samples per clock cycle and one clock cycle per instruction,
+40 ARM instructions correspond to 160 samples, giving  $W_S = \mathit{sync\_lo} + 160 =
+616$. The upper bound $W_E = 999$ corresponds to the physical
+end of the 1000-sample acquisition window; register \texttt{r8}
+holds the key-dependent final value of $s_{x_4,\mathrm{lo}}$
+from its last write (\texttt{eor.w r8, r8, r2} at
+\texttt{0x4002ac}) until the trace ends, since \texttt{r8} is
+callee-saved and is never overwritten by \texttt{trigger\_low}.
+
+\subsubsection*{Results}
+The attack was run on 30\,000 traces. All 16 nibbles produced a
+positive correlation peak; after majority vote, all 64 bits of
+$K_0$ were correctly recovered.
+
+
+% ── IV.E ─────────────────────────────────────────────────────────────
+\subsection{K1 Recovery}
+\label{sec:k1}
+
+With $K_0$ known, $K_1$ was recovered by targeting $s_{x_1}$
+after the linear diffusion layer.
+
+The linear diffusion layer computes~\cite{nist_ascon}:
+\begin{equation}
+\small
+  s_{x_1}[i] = t_{x_1}[i] \oplus t_{x_1}[(i{+}61)\bmod 64]
+               \oplus t_{x_1}[(i{+}39)\bmod 64].
+  \label{eq:ld_x1}
+\end{equation}
+A structural collision reduces the independent $K_1$ bits per
+nibble from 12 to 11: within any nibble starting at position $n$,
+the term $(n + 3 + 61)\bmod 64 = n$ causes bit $n$ to be covered
+twice. This gives $2^{11} = 2048$ hypotheses per nibble.
+
+The search window lower bound is $W_S = \mathit{sync\_lo} + 116
+= 572$, derived from 29 ARM instructions between the anchor and
+the first linear diffusion instruction of $x_1$ (\texttt{lsls
+r6, r1, \#3} at \texttt{0x400260}); the upper bound is $W_E =
+999$ as for $K_0$. The attack was run on 30\,000 traces and
+recovered all 64 bits of $K_1$ after majority vote. Combined
+with the $K_0$ result, the full 128-bit secret key is recovered
+from 30\,000 traces per stage with no key knowledge used at any
+point.
+
+% ── IV.F ─────────────────────────────────────────────────────────────
+\subsection{Blind Validation and MTD}
+\label{sec:blind}
+
+To confirm that the attack generalises beyond the development key,
+a blind validation notebook (\path{Week5/cpa_blind_attack.ipynb})
+was produced in which the true key is never loaded, imported, or
+referenced at any point. The notebook was run against two
+independently generated keys, each with a fresh set of 30\,000
+traces; the full 128-bit key was recovered correctly in both
+cases.
+
+The minimum number of traces to disclosure (MTD) was evaluated
+empirically by binary search across multiple keys. For all keys
+tested, \textbf{21\,500 traces} were sufficient for full 128-bit
+key recovery.
+
+\section{Boolean Masking Countermeasure}
+\label{sec:masking}
+
+\subsection{PC Implementation}
+\label{sec:mask_pc}
+
+The reference C implementation of ASCON-128A~\cite{ascon_ref} was rewritten so
+that every sensitive variable is represented as a set of
+\texttt{N\_SHARES} Boolean shares whose XOR equals the original
+value, and every operation is replaced by a secure gadget that
+never exposes the unmasked value. The masking library was provided
+by Prof.~Pacalet in \texttt{mask.c}/\texttt{mask.h} and defines
+the type:
+\begin{center}
+\texttt{typedef uint64\_t masked\_uint64\_t[N\_SHARES];}
+\end{center}
+The library provides ISW-based~\cite{isw2003} secure gadgets for
+NOT, XOR, AND, OR, shifts, rotations, and a \texttt{secure\_refresh}
+gadget, all satisfying $t$-SNI~\cite{cassiers2020}. Randomness is
+generated by the xoshiro256** pseudo-random generator.
+
+\textit{Composing the $\chi$ layer.} Each state word $s_i$ appears
+in two different AND gadgets in the $\chi$ layer: once as a direct
+positive input and once as the source of a NOT feeding a different
+AND. As shown by Cassiers and Standaert~\cite{cassiers2020}
+(Proposition~1), when a variable feeds two non-linear gadgets
+simultaneously, its output is connected to more than one edge
+not preceded by an SNI refresh, violating the condition for
+secure $t$-NI composition. To satisfy the
+SP-NIB condition~\cite{cassiers2020}, each round proceeds as follows:
+\begin{enumerate}
+  \item Compute $n_i = \lnot s_i$ for all $i$ using the \texttt{secure\_not} gadget.
+  \item Apply SNI refresh to each $n_i$. (5 SNI refreshes.)
+  \item Copy $s_i$ into $s_i^r$ and apply SNI refresh. (5 SNI
+  refreshes.)
+  \item Compute the five secure AND gadgets using $n_i$ and $s_j^r$ as
+  inputs; each AND input appears in exactly one AND gadget.
+  \item XOR each AND output with the original $s_i$.
+\end{enumerate}
+After removing all SNI refresh vertices from the simplified
+computation graph (Definition~7 in~\cite{cassiers2020}), each
+$s_i$ feeds only one non-linear gadget and the SP-NIB condition
+is satisfied, guaranteeing that the composite $\chi$ gadget is
+$t$-NI at any supported masking order. The cost is 10 SNI refresh
+gadgets per round.
+
+\textit{Correctness.} The implementation was validated against a
+suite of 650 assertions covering empty plaintext, empty associated
+data, plaintexts of 4, 7, 8, 12, 16, 25, and 32 bytes, multi-block
+associated data, and invalid tag rejection:
+\begin{center}
+650 assertions, 0 failures at $N_\mathit{shares} \in \{2, 3, 4\}$.
+\end{center}
+
+% ── V.B ──────────────────────────────────────────────────────────────
+\subsection{Porting to SAM4S}
+\label{sec:mask_board}
+
+The masked implementation was ported to the SAM4S target. A new
+SimpleSerial command \texttt{'m'} performs a masked ASCON-128A
+encryption; before each encryption the key is re-masked with fresh
+randomness so that every trace uses independent Boolean shares. The
+command \texttt{'p'} executes only the masked initialisation phase,
+matching the acquisition convention used in the attack branch.
+
+The SAM4S has no hardware TRNG. Randomness for the masks is
+generated by seeding xoshiro256** from two hardware timing sources:
+the DWT cycle counter (\texttt{CYCCNT}, register \texttt{0xE0001004})
+and the SysTick current value register (\texttt{CVR},
+\texttt{0xE000E018}). The DWT cycle counter is a 32-bit counter
+incremented at every CPU clock cycle, available on all ARM
+Cortex-M processors via the Debug Watch and Trace (DWT) unit.
+The SysTick current value register is a
+countdown timer used by the operating system for scheduling;
+its value at any given moment depends on the exact timing of
+the preceding instructions. Four readings are taken at different points
+in time and mixed through splitmix64 before being passed to
+\texttt{seed()}. As noted by Prof.~Pacalet, this is not
+cryptographically secure but is sufficient for the masking
+demonstration.
+
+% ── V.C ──────────────────────────────────────────────────────────────
+\subsection{TVLA Evaluation}
+\label{sec:mask_tvla}
+
+TVLA was applied to the masked implementation using the same
+methodology as Section~\ref{sec:bg_sca}: eight groups of 1000 traces
+each, two-pass Welch $t$-test, threshold $\pm 4.5\sigma$. Groups
+1--4 used the unprotected firmware and groups 5--8 the masked
+firmware, both compiled at \texttt{-Os}.
+
+\begin{table}[h]
+\centering
+\caption{TVLA results: unprotected vs.\ masked ($N_\mathit{shares}=2$,
+\texttt{-Os}).}
+\label{tab:tvla_masked}
+\begin{tabular}{lcc}
+\hline
+Implementation & Leaking samples & Max $|t|$ \\
+\hline
+Unprotected          & 1099 & 106.6 \\
+Masked &   49 &  17.2 \\
+\hline
+\end{tabular}
+\end{table}
+
+First-order masking reduced the number of leaking samples by
+95.54\% and the maximum $|t|$-statistic from 106.6 to 17.2.
+Figure~\ref{fig:tvla_masked} shows the two-pass filtered
+$t$-statistic for both implementations.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{images/comparison_unprotected_vs_protected_first_order.png}
+\caption{Two-pass filtered TVLA: unprotected vs.\ masked
+($N_\mathit{shares}=2$, \texttt{-Os}, 1000 traces per group).}
+\label{fig:tvla_masked}
+\end{figure}
+
+% ── V.D ──────────────────────────────────────────────────────────────
+\subsection{Memory and Performance Overhead}
+\label{sec:mask_overhead}
+
+\begin{table}[h]
+\centering
+\caption{Memory footprint: unprotected vs.\ masked
+($N_\mathit{shares}=2$).}
+\label{tab:memory}
+\begin{tabular}{lccc}
+\hline
+Metric & Unmasked & Masked & Overhead \\
+\hline
+ROM     & 7840~B & 8560~B & $+720$~B ($+9.2\%$) \\
+RAM     & 4744~B & 4744~B & 0~B ($0\%$) \\
+\hline
+\end{tabular}
+\end{table}
+
+The ROM overhead of 720~bytes covers the masking library, the PRNG
+seeding module, and the masked permutation code.
+\newline
+
+\begin{table}[h]
+\centering
+\caption{Performance: unprotected vs.\ masked P12
+($N_\mathit{shares}=2$, SAM4S @ 120~MHz, median of 100
+measurements, $\sigma = 0$~cycles).}
+\label{tab:perf}
+\begin{tabular}{lccc}
+\hline
+Metric & Unmasked & Masked & Overhead \\
+\hline
+Cycles  & 2569   & 56516  & $+53947$ ($+2100\%$) \\
+Time    & 21.4~\textmu s & 471.0~\textmu s & $+449.6$~\textmu s \\
+Slowdown & 1$\times$ & 22$\times$ & — \\
+\hline
+\end{tabular}
+\end{table}
+
+The 22$\times$ slowdown reflects the cost of replacing each
+unmasked operation with a secure gadget requiring additional
+arithmetic and fresh randomness from the xoshiro256** PRNG.
+
+% ── V.E ──────────────────────────────────────────────────────────────
+\subsection{Compiler Optimisation Effect}
+\label{sec:mask_compiler}
+
+The masked firmware was compiled at three optimisation levels and
+evaluated with the same TVLA methodology.
+
+\begin{table}[h]
+\centering
+\caption{Effect of compiler optimisation on masking effectiveness
+($N_\mathit{shares}=2$, 1000 traces per group).}
+\label{tab:compiler}
+\begin{tabular}{lcc}
+\hline
+Optimisation & Leaking samples & Max $|t|$ \\
+\hline
+\texttt{-O0} &  2 &  5.1 \\
+\texttt{-Os} & 49 & 17.2 \\
+\texttt{-O3} & 54 & 72.9 \\
+\hline
+\end{tabular}
+\end{table}
+
+At \texttt{-O0} the compiled code is a direct translation of the C
+source; only 2 samples exceed the threshold, both barely above 4.5,
+consistent with statistical false positives. This confirms that the
+masking gadgets and the secure refresh are correct at source level.
+As the optimisation level increases, the compiler reorders
+instructions and may place shares of the same sensitive variable
+in the same register sequentially, creating Hamming Distance
+transitions that leak key-dependent information at the
+microarchitectural level, independently of the probing-model
+security of the gadgets. At \texttt{-O3} the maximum $|t|$ reaches
+72.9, a factor of~14 above the safety threshold. Figure~\ref{fig:tvla_opt}
+shows the three filtered $t$-statistic traces.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{images/tvla_optimisation_comparison.png}
+\caption{Two-pass filtered TVLA at three optimisation levels
+($N_\mathit{shares}=2$, 1000 traces per group).}
+\label{fig:tvla_opt}
+\end{figure}
+
+% ── V.F ──────────────────────────────────────────────────────────────
+\subsection{Higher Masking Orders}
+\label{sec:mask_higher}
+
+\textit{First-order TVLA at $N_\mathit{shares}=3$.}
+The same TVLA methodology was applied to the firmware compiled with
+$N_\mathit{shares}=3$ (second-order Boolean masking) at the three
+optimisation levels.
+
+\begin{table}[h]
+\centering
+\caption{First-order TVLA at $N_\mathit{shares}=3$.}
+\label{tab:n3_first}
+\begin{tabular}{lcc}
+\hline
+Optimisation & Leaking samples & Max $|t|$ \\
+\hline
+\texttt{-O0} & 46  & 7.49 \\
+\texttt{-Os} & 94  & 7.56 \\
+\texttt{-O3} & 103 & 6.76 \\
+\hline
+\end{tabular}
+\end{table}
+
+Compared to $N_\mathit{shares}=2$, the maximum $|t|$ is
+significantly reduced across all optimisation levels (from 72.9 to
+6.76 at \texttt{-O3}, from 17.2 to 7.56 at \texttt{-Os}) and
+remains approximately constant at $\sim$7.5 regardless of
+optimisation level. This stability suggests that with three shares
+the compiler can no longer easily recombine all shares into a
+single register. It should be noted that performing a first-order TVLA on a
+second-order masked implementation does not directly assess
+its security: while a first-order masked implementation should
+show no first-order leakage, a second-order masked
+implementation is designed to resist attacks up to second
+order and should ideally not exhibit lower-order leakage.
+The 46 leaking samples observed at $N_\mathit{shares}=3$,
+\texttt{-O0} have a maximum $|t|$ of only 7.49, barely above
+the threshold of 4.5, strongly suggesting that these are
+statistical false positives rather than genuine leakage.\newline
+\textit{Second-order TVLA at $N_\mathit{shares}=3$, \texttt{-O0}.}
+To evaluate the security of the gadgets independently of
+compiler-induced effects, a second-order TVLA was performed at
+\texttt{-O0} following the methodology of~\cite{tvla_dtr}: the centred product of each
+pair of sample points was computed over a 12000-sample window and
+the Welch $t$-test was applied with the increased threshold of
+$\pm 5\sigma$.
+
+\begin{table}[h]
+\centering
+\caption{Second-order TVLA ($N_\mathit{shares}=3$, \texttt{-O0},
+1000 traces per group, threshold $\pm 5\sigma$).}
+\label{tab:so_tvla}
+\begin{tabular}{lccc}
+\hline
+ & Pass~1 & Pass~2 & After filtering \\
+\hline
+Leaking pairs & 104 & 74 & \textbf{0} \\
+Max $|t|$     & 5.90 & 5.49 & 3.87 \\
+\hline
+\end{tabular}
+\end{table}
+
+After two-pass filtering no leaking pairs remain. The 46 samples
+that exceeded the first-order threshold at $N_\mathit{shares}=3$,
+\texttt{-O0} are confirmed as statistical false positives. The
+implementation is second-order secure with 1000 traces per group
+across the full 12000-sample window. We further evaluated the same attack on the linear diffusion layer of the masked implementation of ASCON-128A. In this setting, the attack did not succeed.
+
+\section{Compiler-Induced Leakage and Assembly Fix}
+\label{sec:assembly}
+
+\subsection{Root Cause Analysis}
+\label{sec:asm_root}
+
+The results of Section~\ref{sec:mask_compiler} showed that the
+maximum $|t|$-statistic grows from 5.1 at \texttt{-O0} to 72.9
+at \texttt{-O3}, despite the masking gadgets being correct at
+source level. To identify the root cause, the firmware was
+compiled at \texttt{-O3} and the generated \texttt{.lss}
+disassembly was analysed systematically using the Hamming
+Distance leakage model~\cite{brier2004}.
+
+\textit{Gadgets are not inlined.} The xoshiro256** PRNG state
+address appears in the \texttt{.lss} at exactly four locations:
+twice in \texttt{mask}, once in \texttt{secure\_refresh}, and
+once in \texttt{secure\_and}. It never appears inside
+\texttt{masked\_crypto\_aead\_encrypt} directly, confirming
+that at \texttt{-O3} the compiler does not inline the gadgets
+into the permutation loop. The leakage therefore originates
+from the internal register allocation of the individual gadgets.
+
+\textit{The \texttt{secure\_and} gadget leaks at first order.}
+At \texttt{-O3}, the compiler generates the following sequence
+inside \texttt{secure\_and}:
+
+\begin{center}
+\small
+\begin{tabular}{ll}
+\texttt{str r3, [r0, \#4]} & ; store $c[0]_\mathrm{hi} =
+  a[0]_\mathrm{hi}\ \&\ b[0]_\mathrm{hi}$ \\
+\texttt{ldrd r3, r4, [r1, \#8]} & ; $r3 \leftarrow a[1]_\mathrm{lo}$
+\end{tabular}
+\end{center}
+
+Register \texttt{r3} transitions directly from
+$a[0]_\mathrm{hi}\ \&\ b[0]_\mathrm{hi}$ (share~0 of the AND
+output) to $a[1]_\mathrm{lo}$ (share~1 of operand $a$), with no
+instruction in between. The power consumed by this transition is
+proportional to:
+\begin{equation}
+  \mathrm{HD}\!\left(a[0]_\mathrm{hi}\ \&\ b[0]_\mathrm{hi},\;
+  a[1]_\mathrm{lo}\right).
+  \label{eq:leak}
+\end{equation}
+To see why this HD depends on the key, consider a single bit.
+First-order Boolean masking splits a key bit $K$ into two shares:
+$a[0] = K \oplus r$ and $a[1] = r$, where $r$ is a fresh uniform
+random bit. The expected HD of the transition in
+Equation~\eqref{eq:leak} evaluates to:
+\begin{align*}
+  \mathbb{E}[\mathrm{HD} \mid K=0] &= 0.25, \\
+  \mathbb{E}[\mathrm{HD} \mid K=1] &= 0.75.
+\end{align*}
+The average power consumption of the transition differs by 0.5
+per bit depending on whether $K$ is 0 or 1. This is a structural
+first-order leak.
+
+
+\textit{Mapping to TVLA clusters.} \texttt{MASKED\_ROUND} calls
+\texttt{secure\_and} five times per round. At \texttt{-O3},
+five \texttt{secure\_and} calls take approximately 720 clock
+cycles, corresponding to $\sim$2930 samples at 4.07
+samples/cycle. The observed delta between the two TVLA clusters
+(sample $\sim$36520 and sample $\sim$39437) is $\sim$2917
+samples, consistent with exactly five consecutive AND gadget
+calls within the same round of $p[12]$.
+
+% ── VI.B ─────────────────────────────────────────────────────────────
+\subsection{Thumb-2 Assembly Fix}
+\label{sec:asm_fix}
+
+The root cause is the direct register transition between share-0
+and share-1 values of operand $a$. The fix inserts explicit
+\texttt{MOVS Rx, \#0} instructions between the share-0 and
+share-1 computation phases, converting the leaking transition
+into a safe one:
+
+\begin{align*}
+  \text{Before:}\quad &
+    \mathrm{HD}(a[0]\,\&\,b[0],\; a[1])
+    \quad \text{key-dependent} \\
+  \text{After:}\quad  &
+    \mathrm{HD}(a[0]\,\&\,b[0],\; 0)
+    \quad \text{uniform} \\
+                      &
+    \mathrm{HD}(0,\; a[1])
+    \quad \text{uniform}
+\end{align*}
+
+Randomness is fetched by calling \texttt{xoshiro256ss\_next}
+via \texttt{bl} before any share data enters the register file.
+The function is marked \texttt{\_\_attribute\_\_((noinline))} to
+ensure the compiler generates a standalone symbol that the
+\texttt{bl} instruction can target. The call is placed at the
+very beginning of \texttt{secure\_and}, before the pointer
+arguments are moved to their working registers, so no share
+value is present in any register when the PRNG executes.
+
+Verification in the new \texttt{.lss} confirmed:
+\begin{itemize}
+  \item \texttt{xoshiro256ss\_next} exists as a standalone
+  symbol, called via \texttt{bl} from \texttt{secure\_and};
+  \item two groups of \texttt{movs r0--r3, \#0} are present,
+  one after Phase~1 and one after Phase~2;
+  \item \texttt{ldrd r0,r1,[r5,\#8]} (share-1 of $a$) appears
+  only after the second zero barrier.
+\end{itemize}
+
+% ── VI.C ─────────────────────────────────────────────────────────────
+\subsection{Results}
+\label{sec:asm_results}
+
+TVLA was performed with 1000 traces on the patched firmware:
+
+\begin{table}[h]
+\centering
+\caption{TVLA before and after the assembly fix
+($N_\mathit{shares}=2$, \texttt{-O3}, 1000 traces per group).}
+\label{tab:asm_fix}
+\begin{tabular}{lcc}
+\hline
+Implementation & Leaking samples & Max $|t|$ \\
+\hline
+Original masked (\texttt{-O3})  & 54 & 72.9 \\
+Assembly fix (\texttt{-O3})     &  8 &  6.56 \\
+\hline
+\end{tabular}
+\end{table}
+
+The two TVLA clusters present in the original firmware
+disappeared completely. The 8 remaining samples exceeding the
+threshold are isolated single points distributed uniformly
+across the full acquisition window with no recognisable spatial
+pattern, consistent with statistical false positives. The maximum $|t|$
+dropped from 72.9 to 6.56 — a reduction of more than 10$\times$
+— and the number of leaking samples dropped from 54 to 8.
+
+These results do not formally prove that the implementation is
+fully secure. TVLA with 1000 traces provides limited statistical
+power; a weak but real leakage source below the noise floor
+would not be detected. Additionally, the Cortex-M4 pipeline
+introduces microarchitectural effects — instruction forwarding,
+bus coupling, memory access patterns — that are not controllable
+at the software level and may produce residual leakage visible
+only at significantly higher trace counts. This assembly fix was applied
+exclusively to $N_\mathit{shares}=2$; higher-order masking
+orders have not been evaluated.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This report presented a complete side-channel analysis of
+ASCON-128A running on an ARM Cortex-M4, covering both the attack
+and the countermeasure sides of the problem.
+
+On the attack side, a nibble-level CPA attack on the linear
+diffusion layer output was developed, exploiting the three-bit
+key dependency introduced by the rotation structure of $p_L$.
+The attack recovers the full 128-bit secret key in 21\,500 power
+traces. Blind validation on two independently generated
+keys confirmed that the result generalises beyond the development
+key.
+
+On the countermeasure side, a Boolean masked implementation of
+ASCON-128A was developed following the SP-NIB composability
+framework of Cassiers and Standaert~\cite{cassiers2020}. The
+$\chi$ layer was secured by inserting 10 SNI refresh gadgets per
+round to satisfy the SP-NIB condition, guaranteeing $t$-NI
+security at any supported masking order. Correctness was validated
+by 650 assertions with zero failures at $N_\mathit{shares} \in
+\{2, 3, 4\}$. On the SAM4S target, first-order masking reduced
+leaking samples from 1099 to 49 and the maximum $|t|$-statistic
+from 106.6 to 17.2. Second-order TVLA at $N_\mathit{shares} = 3$
+produced zero leaking sample pairs after two-pass filtering,
+confirming probing-model security at source level.
+
+Compiler optimisation was identified as a practical threat to
+masking effectiveness: at \texttt{-O3}, register reuse across
+shares inside the \texttt{secure\_and} gadget reintroduces a
+structural first-order leak. A targeted Thumb-2 assembly fix
+reduced the maximum $|t|$ from 72.9 to 6.56 and leaking samples
+from 54 to 8.
+
+Several directions remain open for future work. The PINI
+composability framework~\cite{cassiers2020} offers an alternative
+to the SP-NIB strategy that enables trivial gadget composition
+without systematic SNI refresh insertion, potentially reducing
+the 22$\times$ performance overhead. The assembly fix was
+validated only at $N_\mathit{shares} = 2$; extending it to higher
+masking orders requires a dedicated register allocation analysis.
+TVLA evaluation of the assembly fix was limited to 1000 traces
+per group; a higher trace count experiment would provide stronger
+statistical guarantees. Finally, a Template Attack on the
+ASCON initialisation phase could significantly reduce the minimum
+number of traces required for key recovery beyond the 21\,500
+achieved here.
+
+% ── References ─────────────────────────────────────────────────────────────
+
+\begin{thebibliography}{9}
+
+\bibitem{nist_ascon}
+M.~S.~Turan, K.~A.~McKay, D.~Chang, J.~Kang, and J.~Kelsey,
+``Ascon-Based Lightweight Cryptography Standards for Constrained Devices''.
+NIST Special Publication 800-232, National Institute of Standards and Technology,
+Aug. 2025.
+
+\bibitem{brier2004}
+E.~Brier, C.~Clavier, and F.~Olivier,
+``Correlation Power Analysis with a Leakage Model'',
+in \textit{Proc. Cryptographic Hardware and Embedded Systems (CHES)},
+LNCS vol.~3156, Springer, 2004.
+
+\bibitem{isw2003}
+Y.~Ishai, A.~Sahai, and D.~Wagner,
+``Private Circuits: Securing Hardware Against Probing Attacks'',
+in \textit{Proc. Advances in Cryptology (CRYPTO)},
+LNCS vol.~2729, Springer, 2003.
+
+\bibitem{cassiers2020}
+G.~Cassiers and F.-X.~Standaert,
+``Trivially and Efficiently Composing Masked Gadgets With Probe Isolating Non-Interference,''
+\textit{IEEE Transactions on Information Forensics and Security},
+vol.~15, pp.~2542--2555, 2020.
+
+\bibitem{goodwill2011}
+G.~Goodwill, B.~Jun, J.~Jaffe, and P.~Rohatgi,
+``A Testing Methodology for Side-Channel Resistance Validation'', 2015.
+
+\bibitem{sca_ascon_repo}
+A.~Di Pede,
+``{SCA-ASCON}: Side-Channel Analysis of the {ASCON} Lightweight Cipher,''
+GitLab repository, EURECOM, 2026.
+Available: \url{https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon}
+
+\bibitem{zenodo_traces}
+A.~Di~Pede,
+``Power Traces for Masked {ASCON-128} Side-Channel Analysis on {SAM4S},''
+Dataset, Zenodo, 2026.
+Available:
+\url{https://zenodo.org/records/19814219}
+
+\bibitem{ascon_ref}
+M.~Schläffer, C.~Dobraunig, M.~Eichlseder, F.~Mendel,
+``ASCON Reference Implementation in C,''
+GitHub repository, 2024.
+Available: \url{https://github.com/ascon/ascon-c/tree/main/crypto_aead/asconaead128/ref}
+
+\bibitem{tvla_dtr}
+Rambus Cryptography Research,
+``Test Vector Leakage Assessment (TVLA) Derived Test Requirements (DTR) with AES.''
+Available: \url{https://www.rambus.com/wp-content/uploads/2015/08/TVLA-DTR-with-AES.pdf}
+
+\end{thebibliography}
+
+\end{document}
