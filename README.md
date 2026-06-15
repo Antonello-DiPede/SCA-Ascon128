@@ -37,7 +37,7 @@ The work covers two main axes:
 
 - **Full report (PDF)**: [`Report/SCA_ASCON_ReportDiPedeAntonello.pdf`](Report/SCA_ASCON_ReportDiPedeAntonello.pdf)
 - **Report source (LaTeX)**: [`Report/`](Report/)
-- **Defense slides (PDF)**: [`Slides/slides.pdf`](slides/slides.pdf)
+- **Defense slides (PDF)**: [`Slides/SCA-ASCON-Slides.pdf`](Slides/SCA-ASCON-Slides.pdf)
 
 ## Project Structure
 
