@@ -8,8 +8,8 @@
 
 This project implements and evaluates a complete side-channel analysis
 pipeline against the ASCON-128A authenticated encryption algorithm
-(NIST SP 800-232), running on a SAM4S ARM Cortex-M4 microcontroller and
-acquired with a ChipWhisperer Husky.
+(NIST SP 800-232), running on a SAM4S ARM Cortex-M4 microcontroller with
+traces acquired with a ChipWhisperer Husky.
 
 The work covers two main axes:
 
