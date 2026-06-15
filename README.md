@@ -65,3 +65,6 @@ report above for the overall context and results, then move to the
 branch corresponding to the part you want to extend — each branch
 README explains exactly which files are relevant and how to run the
 notebooks and firmware.
+
+For further clarifications or questions, feel free to contact me at
+Antonello.Di-Pede@eurecom.fr or antonellodipede@gmail.com.
