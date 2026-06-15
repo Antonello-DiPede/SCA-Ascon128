@@ -68,8 +68,8 @@ Zenodo: [10.5281/zenodo.19814219](https://doi.org/10.5281/zenodo.19814219)
 
 ## Getting Started
 
-If you are a student continuing this work, start by reading the full
-report above for the overall context and results, then move to the
+If you are a student continuing this work, start by reading the full 
+[`report`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Report/SCA_ASCON_ReportDiPedeAntonello.pdf?ref_type=heads) for the overall context and results, then move to the
 branch corresponding to the part you want to extend — each branch
 README explains exactly which files are relevant and how to run the
 notebooks and firmware.
