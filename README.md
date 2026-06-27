@@ -43,9 +43,9 @@ The work covers two main axes:
 
 ## Report and Presentation
 
-- **Full report (PDF)**: [`SCA_ASCON_ReportDiPedeAntonello.pdf`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Report/SCA_ASCON_ReportDiPedeAntonello.pdf?ref_type=heads)
-- **Report source (LaTeX)**: [`Report/`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/SCA-Ascon-Attack/Report?ref_type=heads)
-- **Defense slides (PDF)**: [`SCA-ASCON-Slides.pdf`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Slides/SCA-ASCON-Slides.pdf?ref_type=heads)
+- **Full report (PDF)**: [`SCA_ASCON_ReportDiPedeAntonello.pdf`](https://github.com/Antonello-DiPede/SCA-Ascon128/blob/SCA-Ascon-Attack/Report/SCA_ASCON_ReportDiPedeAntonello.pdf)
+- **Report source (LaTeX)**: [`Report/`](https://github.com/Antonello-DiPede/SCA-Ascon128/tree/SCA-Ascon-Attack/Report)
+- **Defense slides (PDF)**: [`SCA-ASCON-Slides.pdf`](https://github.com/Antonello-DiPede/SCA-Ascon128/blob/SCA-Ascon-Attack/Slides/SCA-ASCON-Slides.pdf)
 
 ## Project Structure
 
@@ -56,23 +56,15 @@ the results, and what works / what doesn't.
 
 | Branch | Description |
 |---|---|
-| [`SCA-Ascon-Attack`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/SCA-Ascon-Attack?ref_type=heads) | Side-channel attack on the unprotected ASCON-128A implementation. TVLA leakage localisation and nibble-level CPA recovering the full 128-bit key. |
-| [`MaskedASCON_PC`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_PC?ref_type=heads) | Boolean masked implementation of ASCON-128A in C (PC), following the SP-NIB composability framework. Validated up to N_shares = 4. |
-| [`MaskedASCON_ChipWhisperer_HUSKY`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_ChipWhisperer_HUSKY?ref_type=heads) | Porting of the masked implementation to the SAM4S target and TVLA evaluation, including the effect of compiler optimisation. |
-| [`MaskedASCON_Assembly_Optimization`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/tree/MaskedASCON_Assembly_Optimization?ref_type=heads) | Diagnosis and fix of compiler-induced first-order leakage via a targeted Thumb-2 inline assembly fix. |
+| [`SCA-Ascon-Attack`](https://github.com/Antonello-DiPede/SCA-Ascon128/tree/SCA-Ascon-Attack) | Side-channel attack on the unprotected ASCON-128A implementation. TVLA leakage localisation and nibble-level CPA recovering the full 128-bit key. |
+| [`MaskedASCON_PC`](https://github.com/Antonello-DiPede/SCA-Ascon128/tree/MaskedASCON_PC) | Boolean masked implementation of ASCON-128A in C (PC), following the SP-NIB composability framework. Validated up to N_shares = 4. |
+| [`MaskedASCON_ChipWhisperer_HUSKY`](https://github.com/Antonello-DiPede/SCA-Ascon128/tree/MaskedASCON_ChipWhisperer_HUSKY) | Porting of the masked implementation to the SAM4S target and TVLA evaluation, including the effect of compiler optimisation. |
+| [`MaskedASCON_Assembly_Optimization`](https://github.com/Antonello-DiPede/SCA-Ascon128/tree/MaskedASCON_Assembly_Optimization) | Diagnosis and fix of compiler-induced first-order leakage via a targeted Thumb-2 inline assembly fix. |
 
 ## Dataset
 
 The power traces used throughout this project are publicly available on
 Zenodo: [10.5281/zenodo.19814219](https://doi.org/10.5281/zenodo.19814219)
-
-## Getting Started
-
-If you are a student continuing this work, start by reading the full 
-[`report`](https://gitlab.eurecom.fr/renaud.pacalet/sca-ascon/-/blob/SCA-Ascon-Attack/Report/SCA_ASCON_ReportDiPedeAntonello.pdf?ref_type=heads) for the overall context and results, then move to the
-branch corresponding to the part you want to extend — each branch
-README explains exactly which files are relevant and how to run the
-notebooks and firmware.
 
 For further clarifications or questions, feel free to contact me at
 Antonello.Di-Pede@eurecom.fr or antonellodipede@gmail.com.
